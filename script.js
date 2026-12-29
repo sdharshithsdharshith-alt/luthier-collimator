@@ -903,6 +903,216 @@
     }
   }
 
+  // Four-direction connection system: 0 = UP, 1 = RIGHT, 2 = DOWN, 3 = LEFT
+  const DIRECTIONS = {
+    UP: 0,
+    RIGHT: 1,
+    DOWN: 2,
+    LEFT: 3,
+  };
+
+  const DIR_VECTORS = [
+    { name: "up", dx: 0, dy: -1, angle: -Math.PI / 2 },
+    { name: "right", dx: 1, dy: 0, angle: 0 },
+    { name: "down", dx: 0, dy: 1, angle: Math.PI / 2 },
+    { name: "left", dx: -1, dy: 0, angle: Math.PI },
+  ];
+
+  function getOppositeDirection(dir) {
+    return (dir + 2) % 4;
+  }
+
+  function rotateConnections(connections, steps = 1) {
+    const shift = ((steps % 4) + 4) % 4;
+    return connections.map((dir) => (dir + shift) % 4);
+  }
+
+  /**
+   * Calculate cardinal direction (0..3) from one grid cell to an adjacent cell.
+   * @param {{ col: number, row: number }} from
+   * @param {{ col: number, row: number }} to
+   */
+  function getDirectionBetween(from, to) {
+    const dx = to.col - from.col;
+    const dy = to.row - from.row;
+    if (dx === 0 && dy === -1) return DIRECTIONS.UP;
+    if (dx === 1 && dy === 0) return DIRECTIONS.RIGHT;
+    if (dx === 0 && dy === 1) return DIRECTIONS.DOWN;
+    if (dx === -1 && dy === 0) return DIRECTIONS.LEFT;
+    return null;
+  }
+
+  /**
+   * Draw a 4-direction connector tile in local centered coordinates.
+   */
+  function drawConnectorTile(ctx, { half, tile }) {
+    const armLen = half * 0.86;
+    const active = Boolean(tile.active);
+    const strokeColor = active ? "#8cf6ff" : "rgba(142, 179, 204, 0.52)";
+
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.strokeStyle = strokeColor;
+    ctx.lineWidth = active ? 5 : 3.5;
+    if (active) {
+      ctx.shadowColor = "#22e6ff";
+      ctx.shadowBlur = 12;
+    }
+
+    // Draw each connected arm (up, right, down, left)
+    for (const dir of tile.connections) {
+      const vec = DIR_VECTORS[dir];
+      if (!vec) continue;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(vec.dx * armLen, vec.dy * armLen);
+      ctx.stroke();
+    }
+
+    // Center hub (source/target/conduit)
+    ctx.beginPath();
+    ctx.arc(0, 0, tile.type === "conduit" ? 6 : 9, 0, Math.PI * 2);
+    ctx.fillStyle =
+      tile.type === "source"
+        ? "#22e6ff"
+        : tile.type === "target"
+          ? active
+            ? "#8cf6ff"
+            : "#163259"
+          : active
+            ? "#e8fcff"
+            : "#254670";
+    ctx.fill();
+    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = active ? "#e8fcff" : "rgba(34, 230, 255, 0.45)";
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /**
+   * Trace energy paths from each source through connected 4-direction tiles,
+   * updating active beams, connected channels, and completion state.
+   */
+  function traceEnergyPaths() {
+    const tileByKey = new Map();
+    gameState.tiles.forEach((tile) => {
+      tile.active = tile.type === "source";
+      tileByKey.set(`${tile.col},${tile.row}`, tile);
+    });
+
+    const activeBeams = [];
+    let connectedCount = 0;
+
+    gameState.routes.forEach((route, idx) => {
+      const pts = [];
+      let isConnected = true;
+
+      for (let i = 0; i < route.path.length; i += 1) {
+        const curr = route.path[i];
+        const currTile = tileByKey.get(`${curr.col},${curr.row}`);
+        if (!currTile) {
+          isConnected = false;
+          break;
+        }
+
+        currTile.active = true;
+        pts.push({ x: curr.centerX, y: curr.centerY });
+
+        if (i < route.path.length - 1) {
+          const next = route.path[i + 1];
+          const dir = getDirectionBetween(curr, next);
+          const nextTile = tileByKey.get(`${next.col},${next.row}`);
+          const opp = dir !== null ? getOppositeDirection(dir) : null;
+
+          if (
+            dir === null ||
+            !nextTile ||
+            !currTile.connections.includes(dir) ||
+            !nextTile.connections.includes(opp)
+          ) {
+            isConnected = false;
+            break;
+          }
+        }
+      }
+
+      route.connected = isConnected;
+      if (gameState.targets[idx]) {
+        gameState.targets[idx].connected = isConnected;
+      }
+      if (isConnected) {
+        connectedCount += 1;
+      }
+
+      if (pts.length >= 2) {
+        activeBeams.push({
+          id: route.id,
+          color: route.color,
+          intensity: isConnected ? 1 : 0.72,
+          animated: true,
+          points: pts,
+        });
+      }
+    });
+
+    const totalChannels = gameState.routes.length;
+    gameState.pressure =
+      totalChannels > 0 ? Math.round((connectedCount / totalChannels) * 100) : 0;
+
+    if (window.LuthierCanvas) {
+      window.LuthierCanvas.setBeams(activeBeams);
+    }
+
+    if (window.LuthierHUD) {
+      window.LuthierHUD.updateHUD({
+        energyPressure: gameState.pressure,
+        connectedChannels: connectedCount,
+        totalChannels,
+      });
+    }
+
+    if (totalChannels > 0 && connectedCount === totalChannels) {
+      markCompleted({
+        stars: 3,
+        connectedCount,
+        totalTargets: totalChannels,
+      });
+    }
+
+    return { connectedCount, totalChannels };
+  }
+
+  /**
+   * Rotate a rotatable connector tile clockwise by `steps` (90° each)
+   * and recalculate energy paths.
+   * @param {number} col
+   * @param {number} row
+   * @param {number} [steps=1]
+   */
+  function rotateTile(col, row, steps = 1) {
+    if (gameState.phase !== "playing") return false;
+
+    const tile = gameState.tiles.find((t) => t.col === col && t.row === row);
+    if (!tile || !tile.rotatable) return false;
+
+    tile.rotationSteps = (tile.rotationSteps + steps) % 4;
+    tile.connections = rotateConnections(tile.baseConnections, tile.rotationSteps);
+    setSelection({ col, row }, tile);
+    traceEnergyPaths();
+    return true;
+  }
+
+  // Expose rotation & direction helpers on pointerdown
+  if (window.LuthierCanvas && window.LuthierCanvas.canvas) {
+    window.LuthierCanvas.canvas.addEventListener("pointerdown", (event) => {
+      const pos = window.LuthierCanvas.getPointerPosition(event);
+      const cell = window.LuthierCanvas.pointToCell(pos.x, pos.y);
+      if (cell) {
+        rotateTile(cell.col, cell.row, 1);
+      }
+    });
+  }
+
   // Level configurations with coordinate-based energy paths
   const LEVELS = {
     1: {
@@ -1096,6 +1306,19 @@
         if (!tileMap.has(key)) {
           const isSource = idx === 0;
           const isTarget = idx === route.path.length - 1;
+          const baseConnections = [];
+          if (idx > 0) {
+            const prevDir = getDirectionBetween(pt, route.path[idx - 1]);
+            if (prevDir !== null) baseConnections.push(prevDir);
+          }
+          if (idx < route.path.length - 1) {
+            const nextDir = getDirectionBetween(pt, route.path[idx + 1]);
+            if (nextDir !== null) baseConnections.push(nextDir);
+          }
+
+          const rotatable = !isSource && !isTarget;
+          const initialRotation = rotatable ? ((idx % 3) + 1) : 0;
+
           tileMap.set(key, {
             col: pt.col,
             row: pt.row,
@@ -1108,7 +1331,12 @@
             type: isSource ? "source" : isTarget ? "target" : "conduit",
             routeId: route.id,
             note: route.note,
+            rotatable,
+            rotationSteps: initialRotation,
+            baseConnections,
+            connections: rotateConnections(baseConnections, initialRotation),
             active: isSource,
+            draw: drawConnectorTile,
           });
         }
       });
@@ -1128,17 +1356,15 @@
 
     if (window.LuthierCanvas) {
       window.LuthierCanvas.setTiles(gameState.tiles);
-      window.LuthierCanvas.setBeams(beams);
     }
+
+    traceEnergyPaths();
 
     if (window.LuthierHUD) {
       window.LuthierHUD.updateHUD({
         level: config.level,
         totalLevels: Object.keys(LEVELS).length,
-        energyPressure: gameState.pressure,
         starScore: gameState.score,
-        connectedChannels: 0,
-        totalChannels: config.routes.length,
       });
     }
 
@@ -1148,8 +1374,13 @@
   // Expose game state and state-transition helpers globally
   window.LuthierGame = {
     state: gameState,
+    directions: DIRECTIONS,
     levels: LEVELS,
     loadLevel,
+    rotateTile,
+    traceEnergyPaths,
+    getDirectionBetween,
+    rotateConnections,
     setSelection,
     clearSelection,
     markCompleted,
