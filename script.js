@@ -1030,8 +1030,11 @@
       }
       if (finalScoreEl) finalScoreEl.textContent = gameState.score.toLocaleString();
       if (nextBtn) {
+        nextBtn.hidden = false;
         nextBtn.textContent = gameState.level === 1 ? "Next: Level 2" : "Restart Finale";
       }
+      const replayBtnEl = document.getElementById("replayBtn");
+      if (replayBtnEl) replayBtnEl.textContent = "Replay";
       overlay.hidden = false;
     }
   }
@@ -1053,10 +1056,14 @@
     const titleEl = document.getElementById("completionTitle");
     const msgEl = document.getElementById("completionMessage");
     const finalScoreEl = document.getElementById("finalScore");
+    const nextBtn = document.getElementById("nextLevelBtn");
+    const replayBtnEl = document.getElementById("replayBtn");
     if (overlay) {
-      if (titleEl) titleEl.textContent = "Overload!";
+      if (titleEl) titleEl.textContent = "System Overload!";
       if (msgEl) msgEl.textContent = reason;
       if (finalScoreEl) finalScoreEl.textContent = gameState.score.toLocaleString();
+      if (nextBtn) nextBtn.hidden = true;
+      if (replayBtnEl) replayBtnEl.textContent = "Retry";
       overlay.hidden = false;
     }
   }
@@ -1889,6 +1896,13 @@
    * Move tile selection by (dx, dy) within the current grid bounds.
    */
   function moveSelection(dx, dy) {
+    if (
+      gameState.phase !== "playing" ||
+      gameState.completion.completed ||
+      gameState.failure.failed
+    ) {
+      return;
+    }
     const grid = window.LuthierCanvas ? window.LuthierCanvas.grid : { cols: 6, rows: 4 };
     const curr = gameState.selection.cell || { col: 0, row: 0 };
     const nextCol = Math.max(0, Math.min(grid.cols - 1, curr.col + dx));
