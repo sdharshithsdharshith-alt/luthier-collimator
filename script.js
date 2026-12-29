@@ -911,6 +911,17 @@
     gameState.failure.failed = false;
     gameState.failure.reason = "";
     gameState.failure.failedAt = null;
+
+    const overlay = document.getElementById("completionOverlay");
+    const titleEl = document.getElementById("completionTitle");
+    const msgEl = document.getElementById("completionMessage");
+    const finalScoreEl = document.getElementById("finalScore");
+    if (overlay) {
+      if (titleEl) titleEl.textContent = "Symphony Restored";
+      if (msgEl) msgEl.textContent = "All resonators are aligned in perfect harmony.";
+      if (finalScoreEl) finalScoreEl.textContent = gameState.score.toLocaleString();
+      overlay.hidden = false;
+    }
   }
 
   /**
@@ -925,6 +936,17 @@
 
     gameState.completion.completed = false;
     gameState.completion.completedAt = null;
+
+    const overlay = document.getElementById("completionOverlay");
+    const titleEl = document.getElementById("completionTitle");
+    const msgEl = document.getElementById("completionMessage");
+    const finalScoreEl = document.getElementById("finalScore");
+    if (overlay) {
+      if (titleEl) titleEl.textContent = "Overload!";
+      if (msgEl) msgEl.textContent = reason;
+      if (finalScoreEl) finalScoreEl.textContent = gameState.score.toLocaleString();
+      overlay.hidden = false;
+    }
   }
 
   /**
@@ -1280,8 +1302,17 @@
     }
 
     if (totalChannels > 0 && connectedCount === totalChannels) {
+      const remainingPressure = Math.max(0, 100 - gameState.pressure);
+      const completionBonus = totalChannels * 250;
+      const pressureBonus = remainingPressure * 10;
+      gameState.score += completionBonus + pressureBonus;
+
+      if (window.LuthierHUD) {
+        window.LuthierHUD.updateStarScore(gameState.score);
+      }
+
       markCompleted({
-        stars: 3,
+        stars: remainingPressure >= 50 ? 3 : remainingPressure >= 20 ? 2 : 1,
         connectedCount,
         totalTargets: totalChannels,
       });
@@ -1607,6 +1638,8 @@
 
     // Reset tiles, routes, sources, targets, particles, notes, pressure, selection & states
     resetGameState({ level: config.level, score: gameState.score, pressure: 0 });
+    const overlay = document.getElementById("completionOverlay");
+    if (overlay) overlay.hidden = true;
     gameState.musicalNotes = config.routes.map((r) => r.note);
     gameState.phase = "playing";
 
