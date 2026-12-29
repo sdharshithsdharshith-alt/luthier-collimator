@@ -17,27 +17,23 @@
 
     <!-- HUD Section -->
     <section class="hud" id="hud" aria-label="Heads-up display">
-      <div class="hud-item">
-        <span class="hud-label">Movement</span>
+      <div class="hud-item" id="hudLevelCard">
+        <span class="hud-label">Level</span>
         <span class="hud-value" id="hudLevel">1</span>
       </div>
-      <div class="hud-item">
-        <span class="hud-label">Resonators</span>
-        <span class="hud-value" id="hudResonators">0 / 0</span>
+      <div class="hud-item" id="hudEnergyPressureCard">
+        <span class="hud-label">Energy Pressure</span>
+        <span class="hud-value" id="hudEnergyPressure">0%</span>
       </div>
-      <div class="hud-item">
-        <span class="hud-label">Moves</span>
-        <span class="hud-value" id="hudMoves">0</span>
+      <div class="hud-item" id="hudStarScoreCard">
+        <span class="hud-label">Star Score</span>
+        <span class="hud-value" id="hudStarScore">0</span>
       </div>
-      <div class="hud-item">
-        <span class="hud-label">Time</span>
-        <span class="hud-value" id="hudTimer">00:00</span>
+      <div class="hud-item" id="hudConnectedChannelsCard">
+        <span class="hud-label">Connected Channels</span>
+        <span class="hud-value" id="hudConnectedChannels">0 / 0</span>
       </div>
-      <div class="hud-item">
-        <span class="hud-label">Score</span>
-        <span class="hud-value" id="hudScore">0</span>
-      </div>
-      <div class="hud-progress" role="progressbar" aria-label="Alignment progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="hudProgressBar">
+      <div class="hud-progress" role="progressbar" aria-label="Connected channels progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="hudProgressBar">
         <div class="hud-progress-fill" id="hudProgressFill"></div>
       </div>
     </section>
