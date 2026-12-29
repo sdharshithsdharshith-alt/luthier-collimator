@@ -370,6 +370,8 @@
     tiles: [],
     beams: [],
     pulses: [],
+    particles: [],
+    floatingNotes: [],
     hoveredCell: null,
     showGrid: true,
     customDraw: null,
@@ -702,6 +704,63 @@
     }
   }
 
+  /** Layer 5: Colourful particle explosions & floating musical notes (velocity + lifetime). */
+  function updateAndDrawParticles(dt) {
+    if (scene.particles.length) {
+      for (let i = scene.particles.length - 1; i >= 0; i -= 1) {
+        const p = scene.particles[i];
+        p.age += dt;
+        if (p.age >= p.life) {
+          scene.particles.splice(i, 1);
+          continue;
+        }
+
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.vx *= 0.96;
+        p.vy *= 0.96;
+
+        const alpha = Math.max(0, 1 - p.age / p.life);
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * (0.4 + alpha * 0.6), 0, Math.PI * 2);
+        ctx.fillStyle = p.color;
+        ctx.globalAlpha = alpha;
+        ctx.shadowColor = p.color;
+        ctx.shadowBlur = 10;
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    if (scene.floatingNotes.length) {
+      const symbols = ["♪", "♫", "♩"];
+      for (let i = scene.floatingNotes.length - 1; i >= 0; i -= 1) {
+        const n = scene.floatingNotes[i];
+        n.age += dt;
+        if (n.age >= n.life) {
+          scene.floatingNotes.splice(i, 1);
+          continue;
+        }
+
+        n.x += n.vx * dt;
+        n.y += n.vy * dt;
+
+        const alpha = Math.max(0, 1 - n.age / n.life);
+        ctx.save();
+        ctx.font = `700 ${n.size}px "Segoe UI", system-ui, sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = n.color;
+        ctx.globalAlpha = alpha;
+        ctx.shadowColor = n.color;
+        ctx.shadowBlur = 12;
+        ctx.fillText(n.symbol || symbols[i % symbols.length], n.x, n.y);
+        ctx.restore();
+      }
+    }
+  }
+
   /** Render one complete frame across all prepared layers. */
   function renderFrame(dt = 0) {
     clear();
@@ -709,6 +768,7 @@
     drawTiles(loopState.elapsed);
     drawBeams(loopState.elapsed);
     updateAndDrawPulses(dt);
+    updateAndDrawParticles(dt);
 
     if (typeof scene.customDraw === "function") {
       ctx.save();
@@ -786,6 +846,42 @@
     if (!loopState.running) renderFrame(0);
   });
 
+  /** Spawn colourful particle explosion and floating musical notes at (x, y). */
+  function spawnConnectionCelebration(x, y, color = "#22e6ff") {
+    const palette = [color, "#8cf6ff", "#ffd84d", "#5effc8", "#ff79c6"];
+    const count = 20;
+
+    for (let i = 0; i < count; i += 1) {
+      const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.35;
+      const speed = 70 + Math.random() * 130;
+      scene.particles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        size: 2.5 + Math.random() * 3.5,
+        color: palette[i % palette.length],
+        age: 0,
+        life: 0.65 + Math.random() * 0.45,
+      });
+    }
+
+    const noteSymbols = ["♪", "♫", "♩"];
+    for (let i = 0; i < 3; i += 1) {
+      scene.floatingNotes.push({
+        x: x + (i - 1) * 18,
+        y: y - 6,
+        vx: (i - 1) * 14 + (Math.random() - 0.5) * 10,
+        vy: -(42 + Math.random() * 24),
+        size: 16 + Math.random() * 4,
+        symbol: noteSymbols[i % noteSymbols.length],
+        color: palette[i % palette.length],
+        age: 0,
+        life: 1.15 + Math.random() * 0.35,
+      });
+    }
+  }
+
   // Expose canvas API globally for puzzle tiles, beams, and animations
   window.LuthierCanvas = {
     canvas,
@@ -804,6 +900,7 @@
     start: startLoop,
     stop: stopLoop,
     spawnPulse,
+    spawnConnectionCelebration,
     setTiles(tiles) {
       scene.tiles = Array.isArray(tiles) ? tiles : [];
     },
@@ -1262,13 +1359,19 @@
     const activeBeams = [];
 
     routeResults.forEach(({ route, index, isValid, points, traversedTiles }) => {
+      const wasConnected = route.connected;
       const prevLen = prevRouteLengths.get(route.id) ?? 0;
-      const brokeConnection = traversedTiles.length < prevLen || (!isValid && route.connected);
+      const brokeConnection = traversedTiles.length < prevLen || (!isValid && wasConnected);
       prevRouteLengths.set(route.id, traversedTiles.length);
 
       route.connected = isValid;
       if (gameState.targets[index]) {
         gameState.targets[index].connected = isValid;
+      }
+
+      if (!wasConnected && isValid && window.LuthierCanvas && gameState.targets[index]) {
+        const tgt = gameState.targets[index];
+        window.LuthierCanvas.spawnConnectionCelebration(tgt.centerX, tgt.centerY, route.color);
       }
 
       // Light up all tiles along connected/traversed routes
