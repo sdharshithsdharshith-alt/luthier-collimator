@@ -1119,33 +1119,33 @@
   }
 
   /**
-   * Trace energy paths from each source through connected 4-direction tiles,
-   * updating active beams, connected channels, and completion state.
+   * Check neighbouring tile connections for all independent energy routes.
+   * Returns valid (complete) routes, per-route traversal results, and counts.
    */
-  function traceEnergyPaths() {
+  function getValidRoutes() {
     const tileByKey = new Map();
     gameState.tiles.forEach((tile) => {
-      tile.active = tile.type === "source";
       tileByKey.set(`${tile.col},${tile.row}`, tile);
     });
 
-    const activeBeams = [];
-    let connectedCount = 0;
+    const validRoutes = [];
+    const routeResults = [];
 
     gameState.routes.forEach((route, idx) => {
-      const pts = [];
-      let isConnected = true;
+      const points = [];
+      const traversedTiles = [];
+      let isValid = true;
 
       for (let i = 0; i < route.path.length; i += 1) {
         const curr = route.path[i];
         const currTile = tileByKey.get(`${curr.col},${curr.row}`);
         if (!currTile) {
-          isConnected = false;
+          isValid = false;
           break;
         }
 
-        currTile.active = true;
-        pts.push({ x: curr.centerX, y: curr.centerY });
+        traversedTiles.push(currTile);
+        points.push({ x: curr.centerX, y: curr.centerY });
 
         if (i < route.path.length - 1) {
           const next = route.path[i + 1];
@@ -1159,32 +1159,66 @@
             !currTile.connections.includes(dir) ||
             !nextTile.connections.includes(opp)
           ) {
-            isConnected = false;
+            isValid = false;
             break;
           }
         }
       }
 
-      route.connected = isConnected;
-      if (gameState.targets[idx]) {
-        gameState.targets[idx].connected = isConnected;
-      }
-      if (isConnected) {
-        connectedCount += 1;
-      }
-
-      if (pts.length >= 2) {
-        activeBeams.push({
-          id: route.id,
-          color: route.color,
-          intensity: isConnected ? 1 : 0.72,
-          animated: true,
-          points: pts,
-        });
+      const result = {
+        route,
+        index: idx,
+        isValid,
+        points,
+        traversedTiles,
+      };
+      routeResults.push(result);
+      if (isValid) {
+        validRoutes.push(result);
       }
     });
 
-    const totalChannels = gameState.routes.length;
+    return {
+      validRoutes,
+      routeResults,
+      connectedCount: validRoutes.length,
+      totalChannels: gameState.routes.length,
+    };
+  }
+
+  /**
+   * Trace energy paths from each source through connected 4-direction tiles,
+   * lighting up complete routes and updating connected channels & completion state.
+   */
+  function traceEnergyPaths() {
+    gameState.tiles.forEach((tile) => {
+      tile.active = tile.type === "source";
+    });
+
+    const { routeResults, connectedCount, totalChannels } = getValidRoutes();
+    const activeBeams = [];
+
+    routeResults.forEach(({ route, index, isValid, points, traversedTiles }) => {
+      route.connected = isValid;
+      if (gameState.targets[index]) {
+        gameState.targets[index].connected = isValid;
+      }
+
+      // Light up all tiles along connected/traversed routes
+      traversedTiles.forEach((tile) => {
+        tile.active = true;
+      });
+
+      if (points.length >= 2) {
+        activeBeams.push({
+          id: route.id,
+          color: route.color,
+          intensity: isValid ? 1 : 0.55,
+          animated: true,
+          points,
+        });
+      }
+    });
 
     if (window.LuthierCanvas) {
       window.LuthierCanvas.setBeams(activeBeams);
@@ -1617,6 +1651,8 @@
     rotateTile,
     rotateClockwise,
     rotateAnticlockwise,
+    getValidRoutes,
+    getValidRoute: getValidRoutes,
     traceEnergyPaths,
     getDirectionBetween,
     rotateConnections,
