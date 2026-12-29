@@ -726,3 +726,161 @@
   renderFrame(0);
   startLoop();
 })();
+
+/* ==========================================================================
+   Game State Initialization: Level, Score, Pressure, Arrays & States
+   ========================================================================== */
+
+(() => {
+  "use strict";
+
+  const gameState = {
+    // Core progression & metrics
+    level: 1,
+    score: 0,
+    pressure: 0,
+
+    // Animation tracking
+    animation: {
+      time: 0,
+      deltaTime: 0,
+      frame: 0,
+      running: true,
+      pulsePhase: 0,
+    },
+
+    // Core gameplay arrays
+    tiles: [],
+    routes: [],
+    sources: [],
+    targets: [],
+    particles: [],
+    musicalNotes: ["C4", "D4", "E4", "G4", "A4", "C5"],
+
+    // Selection state
+    selection: {
+      active: false,
+      cell: null,
+      tile: null,
+    },
+
+    // Lifecycle & outcome states
+    phase: "idle", // "idle" | "playing" | "paused" | "completed" | "failed"
+    completion: {
+      completed: false,
+      completedAt: null,
+      stars: 0,
+      connectedCount: 0,
+      totalTargets: 0,
+    },
+    failure: {
+      failed: false,
+      reason: "",
+      failedAt: null,
+    },
+  };
+
+  /**
+   * Select a tile or grid cell.
+   * @param {{ col: number, row: number } | null} cell
+   * @param {object | null} [tile=null]
+   */
+  function setSelection(cell, tile = null) {
+    gameState.selection.active = Boolean(cell || tile);
+    gameState.selection.cell = cell ? { col: cell.col, row: cell.row } : null;
+    gameState.selection.tile = tile;
+  }
+
+  /** Clear the current tile/cell selection. */
+  function clearSelection() {
+    setSelection(null, null);
+  }
+
+  /**
+   * Transition into the completion state.
+   * @param {{ stars?: number, connectedCount?: number, totalTargets?: number }} [summary]
+   */
+  function markCompleted(summary = {}) {
+    gameState.phase = "completed";
+    gameState.completion.completed = true;
+    gameState.completion.completedAt = Date.now();
+    gameState.completion.stars = summary.stars ?? gameState.completion.stars;
+    gameState.completion.connectedCount =
+      summary.connectedCount ?? gameState.targets.length;
+    gameState.completion.totalTargets =
+      summary.totalTargets ?? gameState.targets.length;
+
+    gameState.failure.failed = false;
+    gameState.failure.reason = "";
+    gameState.failure.failedAt = null;
+  }
+
+  /**
+   * Transition into the failure state.
+   * @param {string} [reason="Energy pressure overload."]
+   */
+  function markFailed(reason = "Energy pressure overload.") {
+    gameState.phase = "failed";
+    gameState.failure.failed = true;
+    gameState.failure.reason = reason;
+    gameState.failure.failedAt = Date.now();
+
+    gameState.completion.completed = false;
+    gameState.completion.completedAt = null;
+  }
+
+  /**
+   * Reset all gameplay arrays, selection, completion, and failure states
+   * for a fresh level or restart.
+   * @param {{ level?: number, score?: number, pressure?: number }} [options]
+   */
+  function resetGameState(options = {}) {
+    gameState.level = options.level ?? gameState.level;
+    gameState.score = options.score ?? 0;
+    gameState.pressure = options.pressure ?? 0;
+
+    gameState.animation.time = 0;
+    gameState.animation.deltaTime = 0;
+    gameState.animation.frame = 0;
+    gameState.animation.pulsePhase = 0;
+
+    gameState.tiles.length = 0;
+    gameState.routes.length = 0;
+    gameState.sources.length = 0;
+    gameState.targets.length = 0;
+    gameState.particles.length = 0;
+
+    clearSelection();
+
+    gameState.phase = "idle";
+    gameState.completion.completed = false;
+    gameState.completion.completedAt = null;
+    gameState.completion.stars = 0;
+    gameState.completion.connectedCount = 0;
+    gameState.completion.totalTargets = 0;
+
+    gameState.failure.failed = false;
+    gameState.failure.reason = "";
+    gameState.failure.failedAt = null;
+
+    if (window.LuthierHUD) {
+      window.LuthierHUD.updateHUD({
+        level: gameState.level,
+        energyPressure: gameState.pressure,
+        starScore: gameState.score,
+        connectedChannels: 0,
+        totalChannels: 0,
+      });
+    }
+  }
+
+  // Expose game state and state-transition helpers globally
+  window.LuthierGame = {
+    state: gameState,
+    setSelection,
+    clearSelection,
+    markCompleted,
+    markFailed,
+    resetGameState,
+  };
+})();
