@@ -253,11 +253,43 @@
     originY: 0,
   };
 
-  function recalculateGrid() {
-    const boardW = gridConfig.cols * gridConfig.tileSize + (gridConfig.cols - 1) * gridConfig.gap;
-    const boardH = gridConfig.rows * gridConfig.tileSize + (gridConfig.rows - 1) * gridConfig.gap;
-    gridConfig.originX = Math.round((LOGICAL_WIDTH - boardW) / 2);
-    gridConfig.originY = Math.round((LOGICAL_HEIGHT - boardH) / 2);
+  /**
+   * Calculate centered tile position and dimensions based on grid size
+   * inside the 900×600 logical canvas.
+   * @param {number} cols
+   * @param {number} rows
+   * @param {{ gap?: number, paddingX?: number, paddingY?: number, tileSize?: number }} [options]
+   */
+  function calculateTileLayout(cols, rows, options = {}) {
+    const safeCols = Math.max(1, Math.floor(cols));
+    const safeRows = Math.max(1, Math.floor(rows));
+    const gap = Number.isFinite(options.gap) ? Math.max(0, options.gap) : gridConfig.gap;
+    const paddingX = Number.isFinite(options.paddingX) ? options.paddingX : 84;
+    const paddingY = Number.isFinite(options.paddingY) ? options.paddingY : 64;
+
+    const maxW = (LOGICAL_WIDTH - paddingX - (safeCols - 1) * gap) / safeCols;
+    const maxH = (LOGICAL_HEIGHT - paddingY - (safeRows - 1) * gap) / safeRows;
+    const tileSize = Number.isFinite(options.tileSize)
+      ? Math.max(16, options.tileSize)
+      : Math.floor(Math.max(24, Math.min(maxW, maxH)));
+
+    const stride = tileSize + gap;
+    const boardWidth = safeCols * tileSize + (safeCols - 1) * gap;
+    const boardHeight = safeRows * tileSize + (safeRows - 1) * gap;
+    const originX = Math.round((LOGICAL_WIDTH - boardWidth) / 2);
+    const originY = Math.round((LOGICAL_HEIGHT - boardHeight) / 2);
+
+    return {
+      cols: safeCols,
+      rows: safeRows,
+      tileSize,
+      gap,
+      stride,
+      boardWidth,
+      boardHeight,
+      originX,
+      originY,
+    };
   }
 
   /**
@@ -265,22 +297,18 @@
    * @param {{ cols?: number, rows?: number, tileSize?: number, gap?: number }} [options]
    */
   function configureGrid(options = {}) {
-    if (Number.isFinite(options.cols)) gridConfig.cols = Math.max(1, Math.floor(options.cols));
-    if (Number.isFinite(options.rows)) gridConfig.rows = Math.max(1, Math.floor(options.rows));
-    if (Number.isFinite(options.gap)) gridConfig.gap = Math.max(0, options.gap);
+    const cols = Number.isFinite(options.cols) ? options.cols : gridConfig.cols;
+    const rows = Number.isFinite(options.rows) ? options.rows : gridConfig.rows;
+    const layout = calculateTileLayout(cols, rows, options);
 
-    if (Number.isFinite(options.tileSize)) {
-      gridConfig.tileSize = Math.max(16, options.tileSize);
-    } else {
-      const paddingX = 84;
-      const paddingY = 64;
-      const maxW = (LOGICAL_WIDTH - paddingX - (gridConfig.cols - 1) * gridConfig.gap) / gridConfig.cols;
-      const maxH = (LOGICAL_HEIGHT - paddingY - (gridConfig.rows - 1) * gridConfig.gap) / gridConfig.rows;
-      gridConfig.tileSize = Math.floor(Math.max(24, Math.min(maxW, maxH)));
-    }
+    gridConfig.cols = layout.cols;
+    gridConfig.rows = layout.rows;
+    gridConfig.tileSize = layout.tileSize;
+    gridConfig.gap = layout.gap;
+    gridConfig.originX = layout.originX;
+    gridConfig.originY = layout.originY;
 
-    recalculateGrid();
-    return { ...gridConfig };
+    return { ...layout };
   }
 
   /**
@@ -696,6 +724,7 @@
     width: LOGICAL_WIDTH,
     height: LOGICAL_HEIGHT,
     grid: gridConfig,
+    calculateTileLayout,
     configureGrid,
     cellToPoint,
     pointToCell,
@@ -973,6 +1002,38 @@
   };
 
   /**
+   * Calculate centered tile layout and assign pixel coordinates (x, y, centerX, centerY,
+   * width, height) to a level's route waypoints.
+   * @param {object} config
+   */
+  function assignLevelPixelCoordinates(config) {
+    if (!config || !window.LuthierCanvas) return null;
+
+    const layout = window.LuthierCanvas.calculateTileLayout(config.cols, config.rows, {
+      gap: config.gap,
+    });
+    config.layout = layout;
+
+    config.routes.forEach((route) => {
+      route.path.forEach((pt) => {
+        const x = layout.originX + pt.col * layout.stride;
+        const y = layout.originY + pt.row * layout.stride;
+        pt.x = x;
+        pt.y = y;
+        pt.centerX = x + layout.tileSize / 2;
+        pt.centerY = y + layout.tileSize / 2;
+        pt.width = layout.tileSize;
+        pt.height = layout.tileSize;
+      });
+    });
+
+    return layout;
+  }
+
+  // Pre-assign centered pixel coordinates for both Level 1 (6×4) and Level 2 (7×5)
+  Object.values(LEVELS).forEach(assignLevelPixelCoordinates);
+
+  /**
    * Load a configured level (1 or 2), update the canvas grid,
    * populate sources/targets/routes/tiles, and sync the HUD.
    * @param {number} levelNumber
@@ -982,13 +1043,13 @@
     resetGameState({ level: config.level, score: gameState.score, pressure: 0 });
     gameState.phase = "playing";
 
-    if (window.LuthierCanvas) {
-      window.LuthierCanvas.configureGrid({
-        cols: config.cols,
-        rows: config.rows,
-        gap: config.gap,
-      });
-    }
+    const layout = window.LuthierCanvas
+      ? window.LuthierCanvas.configureGrid({
+          cols: config.cols,
+          rows: config.rows,
+          gap: config.gap,
+        })
+      : config.layout;
 
     const beams = [];
     const tileMap = new Map();
@@ -1001,6 +1062,10 @@
         id: `${route.id}-src`,
         col: start.col,
         row: start.row,
+        x: start.x,
+        y: start.y,
+        centerX: start.centerX,
+        centerY: start.centerY,
         note: route.note,
         color: route.color,
       });
@@ -1009,6 +1074,10 @@
         id: `${route.id}-tgt`,
         col: end.col,
         row: end.row,
+        x: end.x,
+        y: end.y,
+        centerX: end.centerX,
+        centerY: end.centerY,
         note: route.note,
         color: route.color,
         connected: false,
@@ -1018,7 +1087,7 @@
         id: route.id,
         note: route.note,
         color: route.color,
-        path: route.path.map((pt) => ({ col: pt.col, row: pt.row })),
+        path: route.path.map((pt) => ({ ...pt })),
         connected: false,
       });
 
@@ -1030,6 +1099,12 @@
           tileMap.set(key, {
             col: pt.col,
             row: pt.row,
+            x: pt.x,
+            y: pt.y,
+            centerX: pt.centerX,
+            centerY: pt.centerY,
+            width: layout ? layout.tileSize : pt.width,
+            height: layout ? layout.tileSize : pt.height,
             type: isSource ? "source" : isTarget ? "target" : "conduit",
             routeId: route.id,
             note: route.note,
@@ -1044,9 +1119,7 @@
           color: route.color,
           intensity: 0.9,
           animated: true,
-          points: route.path.map((pt) =>
-            window.LuthierCanvas.cellToPoint(pt.col, pt.row)
-          ),
+          points: route.path.map((pt) => ({ x: pt.centerX, y: pt.centerY })),
         });
       }
     });
