@@ -1354,13 +1354,16 @@
   }
 
   /**
-   * Load a configured level (1 or 2), update the canvas grid,
-   * populate sources/targets/routes/tiles, and sync the HUD.
-   * @param {number} levelNumber
+   * Generate a level and reset tiles, routes, particles, notes, pressure,
+   * selection, and game states, then update the HUD and canvas.
+   * @param {number} [levelNumber=1]
    */
-  function loadLevel(levelNumber) {
+  function makeLevel(levelNumber = 1) {
     const config = LEVELS[levelNumber] || LEVELS[1];
+
+    // Reset tiles, routes, sources, targets, particles, notes, pressure, selection & states
     resetGameState({ level: config.level, score: gameState.score, pressure: 0 });
+    gameState.musicalNotes = config.routes.map((r) => r.note);
     gameState.phase = "playing";
 
     const layout = window.LuthierCanvas
@@ -1422,11 +1425,21 @@
       window.LuthierHUD.updateHUD({
         level: config.level,
         totalLevels: Object.keys(LEVELS).length,
+        energyPressure: gameState.pressure,
         starScore: gameState.score,
       });
     }
 
+    if (window.LuthierCanvas) {
+      window.LuthierCanvas.render(0);
+    }
+
     return config;
+  }
+
+  /** Alias for makeLevel. */
+  function loadLevel(levelNumber) {
+    return makeLevel(levelNumber);
   }
 
   // Expose game state and state-transition helpers globally
@@ -1434,6 +1447,8 @@
     state: gameState,
     directions: DIRECTIONS,
     levels: LEVELS,
+    makeLevel,
+    markLevel: makeLevel,
     loadLevel,
     generatePuzzleTiles,
     rotateTile,
