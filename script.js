@@ -590,10 +590,29 @@
   }
 
   /**
-   * Layer 3: Multi-pass glowing energy beam renderer.
+   * Layer 3: Multi-pass glowing energy beam renderer + faint route guide paths.
    * Each beam uses `{ points: Array<{x, y}>, color?, intensity?, animated? }`.
    */
   function drawBeams(time) {
+    // Draw faint dashed guide paths for all configured routes so paths are always visible
+    if (window.LuthierGame && window.LuthierGame.state && window.LuthierGame.state.routes) {
+      for (const route of window.LuthierGame.state.routes) {
+        if (!route.path || route.path.length < 2) continue;
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(route.path[0].centerX, route.path[0].centerY);
+        for (let i = 1; i < route.path.length; i += 1) {
+          ctx.lineTo(route.path[i].centerX, route.path[i].centerY);
+        }
+        ctx.strokeStyle = route.color || theme.beamGlow;
+        ctx.globalAlpha = route.connected ? 0.25 : 0.16;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 8]);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
     if (!scene.beams.length) return;
 
     for (const beam of scene.beams) {
