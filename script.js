@@ -1822,6 +1822,141 @@
     return makeLevel(levelNumber);
   }
 
+  /**
+   * Align one misaligned rotatable route tile as a hint.
+   */
+  function showHint() {
+    if (
+      gameState.phase !== "playing" ||
+      gameState.completion.completed ||
+      gameState.failure.failed
+    ) {
+      return false;
+    }
+
+    const targetTile = gameState.tiles.find(
+      (t) => t.rotatable && !t.isFiller && t.rotationSteps !== 0
+    );
+    if (!targetTile) return false;
+
+    targetTile.rotationSteps = 0;
+    targetTile.connections = rotateConnections(targetTile.baseConnections, 0);
+    setSelection({ col: targetTile.col, row: targetTile.row }, targetTile);
+    if (window.LuthierCanvas) {
+      window.LuthierCanvas.spawnPulse(targetTile.centerX, targetTile.centerY, {
+        color: "#ffd84d",
+      });
+    }
+    traceEnergyPaths();
+    return true;
+  }
+
+  /**
+   * Move tile selection by (dx, dy) within the current grid bounds.
+   */
+  function moveSelection(dx, dy) {
+    const grid = window.LuthierCanvas ? window.LuthierCanvas.grid : { cols: 6, rows: 4 };
+    const curr = gameState.selection.cell || { col: 0, row: 0 };
+    const nextCol = Math.max(0, Math.min(grid.cols - 1, curr.col + dx));
+    const nextRow = Math.max(0, Math.min(grid.rows - 1, curr.row + dy));
+    const tile =
+      gameState.tiles.find((t) => t.col === nextCol && t.row === nextRow) || null;
+    setSelection({ col: nextCol, row: nextRow }, tile);
+  }
+
+  function getSelectedOrFirstRotatable() {
+    if (gameState.selection.cell) {
+      return gameState.selection.cell;
+    }
+    const first = gameState.tiles.find((t) => t.rotatable);
+    if (first) {
+      setSelection({ col: first.col, row: first.row }, first);
+      return { col: first.col, row: first.row };
+    }
+    return null;
+  }
+
+  // Wire gameplay buttons
+  const rotateLeftBtn = document.getElementById("rotateLeftBtn");
+  const rotateRightBtn = document.getElementById("rotateRightBtn");
+  const hintBtn = document.getElementById("hintBtn");
+  const resetBtn = document.getElementById("resetBtn");
+  const replayBtn = document.getElementById("replayBtn");
+  const nextLevelBtn = document.getElementById("nextLevelBtn");
+
+  if (rotateLeftBtn) {
+    rotateLeftBtn.addEventListener("click", () => {
+      const cell = getSelectedOrFirstRotatable();
+      if (cell) rotateAnticlockwise(cell.col, cell.row);
+    });
+  }
+
+  if (rotateRightBtn) {
+    rotateRightBtn.addEventListener("click", () => {
+      const cell = getSelectedOrFirstRotatable();
+      if (cell) rotateClockwise(cell.col, cell.row);
+    });
+  }
+
+  if (hintBtn) {
+    hintBtn.addEventListener("click", showHint);
+  }
+
+  if (resetBtn) {
+    resetBtn.addEventListener("click", () => makeLevel(gameState.level));
+  }
+
+  if (replayBtn) {
+    replayBtn.addEventListener("click", () => makeLevel(gameState.level));
+  }
+
+  if (nextLevelBtn) {
+    nextLevelBtn.addEventListener("click", () => {
+      const next = gameState.level === 1 ? 2 : 1;
+      makeLevel(next);
+    });
+  }
+
+  // Keyboard controls: Arrow keys (select), Spacebar (rotate), R (restart)
+  window.addEventListener("keydown", (event) => {
+    if (event.target && /INPUT|TEXTAREA|SELECT/.test(event.target.tagName)) {
+      return;
+    }
+
+    switch (event.key) {
+      case "ArrowUp":
+        event.preventDefault();
+        moveSelection(0, -1);
+        break;
+      case "ArrowRight":
+        event.preventDefault();
+        moveSelection(1, 0);
+        break;
+      case "ArrowDown":
+        event.preventDefault();
+        moveSelection(0, 1);
+        break;
+      case "ArrowLeft":
+        event.preventDefault();
+        moveSelection(-1, 0);
+        break;
+      case " ":
+      case "Spacebar": {
+        event.preventDefault();
+        const cell = getSelectedOrFirstRotatable();
+        if (cell) rotateClockwise(cell.col, cell.row);
+        break;
+      }
+      case "r":
+      case "R":
+        event.preventDefault();
+        makeLevel(gameState.level);
+        break;
+      default:
+        break;
+    }
+  });
+
   // Expose game state and state-transition helpers globally
   window.LuthierGame = {
     state: gameState,
