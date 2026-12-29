@@ -948,6 +948,7 @@
   function drawConnectorTile(ctx, { half, tile }) {
     const armLen = half * 0.86;
     const active = Boolean(tile.active);
+    const routeColor = tile.color || "#22e6ff";
     const strokeColor = active ? "#8cf6ff" : "rgba(142, 179, 204, 0.52)";
 
     ctx.save();
@@ -955,7 +956,7 @@
     ctx.strokeStyle = strokeColor;
     ctx.lineWidth = active ? 5 : 3.5;
     if (active) {
-      ctx.shadowColor = "#22e6ff";
+      ctx.shadowColor = routeColor;
       ctx.shadowBlur = 12;
     }
 
@@ -1244,6 +1245,65 @@
   Object.values(LEVELS).forEach(assignLevelPixelCoordinates);
 
   /**
+   * Generate puzzle tiles from configured energy paths, assigning grid
+   * coordinates, pixel positions, colors, route IDs, connections, and
+   * source/target markers.
+   * @param {object} config
+   * @param {object} [layout]
+   */
+  function generatePuzzleTiles(config, layout = config.layout) {
+    const tileMap = new Map();
+
+    config.routes.forEach((route) => {
+      route.path.forEach((pt, idx) => {
+        const key = `${pt.col},${pt.row}`;
+        if (tileMap.has(key)) return;
+
+        const isSource = idx === 0;
+        const isTarget = idx === route.path.length - 1;
+        const baseConnections = [];
+
+        if (idx > 0) {
+          const prevDir = getDirectionBetween(pt, route.path[idx - 1]);
+          if (prevDir !== null) baseConnections.push(prevDir);
+        }
+        if (idx < route.path.length - 1) {
+          const nextDir = getDirectionBetween(pt, route.path[idx + 1]);
+          if (nextDir !== null) baseConnections.push(nextDir);
+        }
+
+        const rotatable = !isSource && !isTarget;
+        const initialRotation = rotatable ? (idx % 3) + 1 : 0;
+
+        tileMap.set(key, {
+          col: pt.col,
+          row: pt.row,
+          x: pt.x,
+          y: pt.y,
+          centerX: pt.centerX,
+          centerY: pt.centerY,
+          width: layout ? layout.tileSize : pt.width,
+          height: layout ? layout.tileSize : pt.height,
+          color: route.color,
+          routeId: route.id,
+          note: route.note,
+          isSource,
+          isTarget,
+          type: isSource ? "source" : isTarget ? "target" : "conduit",
+          rotatable,
+          rotationSteps: initialRotation,
+          baseConnections,
+          connections: rotateConnections(baseConnections, initialRotation),
+          active: isSource,
+          draw: drawConnectorTile,
+        });
+      });
+    });
+
+    return Array.from(tileMap.values());
+  }
+
+  /**
    * Load a configured level (1 or 2), update the canvas grid,
    * populate sources/targets/routes/tiles, and sync the HUD.
    * @param {number} levelNumber
@@ -1260,9 +1320,6 @@
           gap: config.gap,
         })
       : config.layout;
-
-    const beams = [];
-    const tileMap = new Map();
 
     config.routes.forEach((route) => {
       const start = route.path[0];
@@ -1300,59 +1357,10 @@
         path: route.path.map((pt) => ({ ...pt })),
         connected: false,
       });
-
-      route.path.forEach((pt, idx) => {
-        const key = `${pt.col},${pt.row}`;
-        if (!tileMap.has(key)) {
-          const isSource = idx === 0;
-          const isTarget = idx === route.path.length - 1;
-          const baseConnections = [];
-          if (idx > 0) {
-            const prevDir = getDirectionBetween(pt, route.path[idx - 1]);
-            if (prevDir !== null) baseConnections.push(prevDir);
-          }
-          if (idx < route.path.length - 1) {
-            const nextDir = getDirectionBetween(pt, route.path[idx + 1]);
-            if (nextDir !== null) baseConnections.push(nextDir);
-          }
-
-          const rotatable = !isSource && !isTarget;
-          const initialRotation = rotatable ? ((idx % 3) + 1) : 0;
-
-          tileMap.set(key, {
-            col: pt.col,
-            row: pt.row,
-            x: pt.x,
-            y: pt.y,
-            centerX: pt.centerX,
-            centerY: pt.centerY,
-            width: layout ? layout.tileSize : pt.width,
-            height: layout ? layout.tileSize : pt.height,
-            type: isSource ? "source" : isTarget ? "target" : "conduit",
-            routeId: route.id,
-            note: route.note,
-            rotatable,
-            rotationSteps: initialRotation,
-            baseConnections,
-            connections: rotateConnections(baseConnections, initialRotation),
-            active: isSource,
-            draw: drawConnectorTile,
-          });
-        }
-      });
-
-      if (window.LuthierCanvas) {
-        beams.push({
-          id: route.id,
-          color: route.color,
-          intensity: 0.9,
-          animated: true,
-          points: route.path.map((pt) => ({ x: pt.centerX, y: pt.centerY })),
-        });
-      }
     });
 
-    gameState.tiles.push(...tileMap.values());
+    const generatedTiles = generatePuzzleTiles(config, layout);
+    gameState.tiles.push(...generatedTiles);
 
     if (window.LuthierCanvas) {
       window.LuthierCanvas.setTiles(gameState.tiles);
@@ -1377,6 +1385,7 @@
     directions: DIRECTIONS,
     levels: LEVELS,
     loadLevel,
+    generatePuzzleTiles,
     rotateTile,
     traceEnergyPaths,
     getDirectionBetween,
