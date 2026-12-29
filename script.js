@@ -974,12 +974,14 @@
   }
 
   /**
-   * Draw a 4-direction coloured connector tile with a central faceted crystal.
+   * Draw a 4-direction coloured connector tile with glowing circular sources,
+   * multi-ring pulsing targets (SOURCE / TARGET / PERFECT), and central crystals.
    */
-  function drawConnectorTile(ctx, { half, tile }) {
+  function drawConnectorTile(ctx, { half, tile, time }) {
     const armLen = half * 0.84;
     const active = Boolean(tile.active);
     const routeColor = tile.color || "#22e6ff";
+    const pulse = reducedMotionQuery.matches ? 0.5 : Math.sin(time * 4.2) * 0.5 + 0.5;
     const armColor = active
       ? routeColor
       : tile.isFiller
@@ -1016,38 +1018,103 @@
       }
     }
 
-    // Central faceted crystal
-    const crystalR = tile.isSource || tile.isTarget ? 12 : 9;
-    ctx.beginPath();
-    ctx.moveTo(0, -crystalR);
-    ctx.lineTo(crystalR * 0.78, 0);
-    ctx.lineTo(0, crystalR);
-    ctx.lineTo(-crystalR * 0.78, 0);
-    ctx.closePath();
+    if (tile.isSource) {
+      // Glowing circular source with pulsing halo
+      const outerR = 16 + pulse * 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, outerR, 0, Math.PI * 2);
+      ctx.strokeStyle = routeColor;
+      ctx.globalAlpha = 0.35 + pulse * 0.35;
+      ctx.lineWidth = 2.5;
+      ctx.shadowColor = routeColor;
+      ctx.shadowBlur = 16;
+      ctx.stroke();
 
-    ctx.fillStyle = active
-      ? routeColor
-      : tile.isFiller
-        ? "#183158"
-        : "#21436e";
-    ctx.shadowColor = active ? routeColor : "rgba(34, 230, 255, 0.25)";
-    ctx.shadowBlur = active ? 16 : 4;
-    ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.beginPath();
+      ctx.arc(0, 0, 11, 0, Math.PI * 2);
+      ctx.fillStyle = routeColor;
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#ffffff";
+      ctx.stroke();
 
-    ctx.lineWidth = 1.5;
-    ctx.strokeStyle = active ? "#ffffff" : "rgba(140, 246, 255, 0.45)";
-    ctx.stroke();
+      // SOURCE label
+      ctx.font = '700 8px "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "#e8fcff";
+      ctx.shadowColor = routeColor;
+      ctx.shadowBlur = 8;
+      ctx.fillText("SOURCE", 0, half - 9);
+    } else if (tile.isTarget) {
+      // Multi-ring pulsing target
+      const targetColor = active ? "#5effc8" : routeColor;
+      const rings = [
+        { r: 17 + pulse * 2.5, width: 1.8, alpha: active ? 0.85 : 0.42 },
+        { r: 11.5 + pulse * 1.2, width: 2, alpha: active ? 0.95 : 0.6 },
+        { r: 6, width: 2, alpha: 1 },
+      ];
 
-    // Inner crystal facet highlight
-    ctx.beginPath();
-    ctx.moveTo(0, -crystalR * 0.55);
-    ctx.lineTo(crystalR * 0.35, 0);
-    ctx.lineTo(0, crystalR * 0.2);
-    ctx.lineTo(-crystalR * 0.35, 0);
-    ctx.closePath();
-    ctx.fillStyle = active ? "rgba(255, 255, 255, 0.72)" : "rgba(140, 246, 255, 0.22)";
-    ctx.shadowBlur = 0;
-    ctx.fill();
+      rings.forEach((ring, idx) => {
+        ctx.beginPath();
+        ctx.arc(0, 0, ring.r, 0, Math.PI * 2);
+        ctx.strokeStyle = targetColor;
+        ctx.globalAlpha = ring.alpha;
+        ctx.lineWidth = ring.width;
+        ctx.shadowColor = targetColor;
+        ctx.shadowBlur = active ? 18 : 10;
+        ctx.stroke();
+
+        if (idx === 2) {
+          ctx.fillStyle = active ? "#e8fcff" : "#0b1a36";
+          ctx.fill();
+        }
+      });
+
+      // TARGET / PERFECT label based on connection status
+      ctx.globalAlpha = 1;
+      ctx.font = '800 8px "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = active ? "#5effc8" : "#8cf6ff";
+      ctx.shadowColor = targetColor;
+      ctx.shadowBlur = active ? 12 : 6;
+      ctx.fillText(active ? "PERFECT" : "TARGET", 0, half - 9);
+    } else {
+      // Central faceted crystal for conduit tiles
+      const crystalR = 9;
+      ctx.beginPath();
+      ctx.moveTo(0, -crystalR);
+      ctx.lineTo(crystalR * 0.78, 0);
+      ctx.lineTo(0, crystalR);
+      ctx.lineTo(-crystalR * 0.78, 0);
+      ctx.closePath();
+
+      ctx.fillStyle = active
+        ? routeColor
+        : tile.isFiller
+          ? "#183158"
+          : "#21436e";
+      ctx.shadowColor = active ? routeColor : "rgba(34, 230, 255, 0.25)";
+      ctx.shadowBlur = active ? 16 : 4;
+      ctx.fill();
+
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = active ? "#ffffff" : "rgba(140, 246, 255, 0.45)";
+      ctx.stroke();
+
+      // Inner crystal facet highlight
+      ctx.beginPath();
+      ctx.moveTo(0, -crystalR * 0.55);
+      ctx.lineTo(crystalR * 0.35, 0);
+      ctx.lineTo(0, crystalR * 0.2);
+      ctx.lineTo(-crystalR * 0.35, 0);
+      ctx.closePath();
+      ctx.fillStyle = active ? "rgba(255, 255, 255, 0.72)" : "rgba(140, 246, 255, 0.22)";
+      ctx.shadowBlur = 0;
+      ctx.fill();
+    }
     ctx.restore();
   }
 
