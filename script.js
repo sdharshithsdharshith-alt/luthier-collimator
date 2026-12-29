@@ -1823,7 +1823,17 @@
   }
 
   /**
-   * Align one misaligned rotatable route tile as a hint.
+   * Identify all incorrectly oriented rotatable route connectors.
+   */
+  function getMisalignedTiles() {
+    return gameState.tiles.filter(
+      (t) => t.rotatable && !t.isFiller && t.rotationSteps !== 0
+    );
+  }
+
+  /**
+   * Identify and automatically select an incorrectly oriented connector
+   * with the animated yellow highlight and a golden pulse.
    */
   function showHint() {
     if (
@@ -1831,24 +1841,31 @@
       gameState.completion.completed ||
       gameState.failure.failed
     ) {
-      return false;
+      return null;
     }
 
-    const targetTile = gameState.tiles.find(
-      (t) => t.rotatable && !t.isFiller && t.rotationSteps !== 0
-    );
-    if (!targetTile) return false;
+    const misaligned = getMisalignedTiles();
+    if (!misaligned.length) return null;
 
-    targetTile.rotationSteps = 0;
-    targetTile.connections = rotateConnections(targetTile.baseConnections, 0);
+    const currentCell = gameState.selection.cell;
+    let nextIndex = 0;
+    if (currentCell) {
+      const idx = misaligned.findIndex(
+        (t) => t.col === currentCell.col && t.row === currentCell.row
+      );
+      if (idx !== -1) {
+        nextIndex = (idx + 1) % misaligned.length;
+      }
+    }
+
+    const targetTile = misaligned[nextIndex];
     setSelection({ col: targetTile.col, row: targetTile.row }, targetTile);
     if (window.LuthierCanvas) {
       window.LuthierCanvas.spawnPulse(targetTile.centerX, targetTile.centerY, {
         color: "#ffd84d",
       });
     }
-    traceEnergyPaths();
-    return true;
+    return targetTile;
   }
 
   /**
@@ -1976,6 +1993,8 @@
     rotateConnections,
     setSelection,
     clearSelection,
+    getMisalignedTiles,
+    showHint,
     markCompleted,
     markFailed,
     resetGameState,
