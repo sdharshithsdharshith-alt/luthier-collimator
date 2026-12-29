@@ -617,17 +617,55 @@
       ctx.shadowBlur = 4;
       ctx.stroke();
 
-      // Animated traveling energy pulse
+      // Animated energy orbs traveling along the route
       if (beam.animated !== false && !reducedMotionQuery.matches) {
-        tracePath();
-        ctx.setLineDash([18, 42]);
-        ctx.lineDashOffset = -(time * 95);
-        ctx.strokeStyle = "#ffffff";
-        ctx.globalAlpha = 0.65 * intensity;
-        ctx.lineWidth = 2.4;
-        ctx.shadowColor = color;
-        ctx.shadowBlur = 12;
-        ctx.stroke();
+        let totalLength = 0;
+        const segLengths = [];
+        for (let i = 0; i < pts.length - 1; i += 1) {
+          const dx = pts[i + 1].x - pts[i].x;
+          const dy = pts[i + 1].y - pts[i].y;
+          const len = Math.hypot(dx, dy);
+          segLengths.push(len);
+          totalLength += len;
+        }
+
+        if (totalLength > 0) {
+          const orbCount = beam.complete ? 3 : 1;
+          const speed = beam.complete ? 0.42 : 0.28;
+          const baseProgress = ((time * speed) + (beam.progressOffset || 0)) % 1;
+
+          for (let o = 0; o < orbCount; o += 1) {
+            const t = (baseProgress + o / orbCount) % 1;
+            let dist = t * totalLength;
+            let orbX = pts[0].x;
+            let orbY = pts[0].y;
+
+            for (let s = 0; s < segLengths.length; s += 1) {
+              if (dist <= segLengths[s] || s === segLengths.length - 1) {
+                const segT = segLengths[s] > 0 ? dist / segLengths[s] : 0;
+                orbX = pts[s].x + (pts[s + 1].x - pts[s].x) * segT;
+                orbY = pts[s].y + (pts[s + 1].y - pts[s].y) * segT;
+                break;
+              }
+              dist -= segLengths[s];
+            }
+
+            ctx.beginPath();
+            ctx.arc(orbX, orbY, 5.5, 0, Math.PI * 2);
+            ctx.fillStyle = color;
+            ctx.globalAlpha = 0.85 * intensity;
+            ctx.shadowColor = color;
+            ctx.shadowBlur = 16;
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.arc(orbX, orbY, 2.5, 0, Math.PI * 2);
+            ctx.fillStyle = "#ffffff";
+            ctx.globalAlpha = 1;
+            ctx.shadowBlur = 6;
+            ctx.fill();
+          }
+        }
       }
 
       ctx.restore();
@@ -1186,9 +1224,12 @@
     };
   }
 
+  const prevRouteLengths = new Map();
+
   /**
    * Trace energy paths from each source through connected 4-direction tiles,
-   * lighting up complete routes and updating connected channels & completion state.
+   * lighting up complete routes, resetting beam progress when a connection breaks,
+   * and updating connected channels & completion state.
    */
   function traceEnergyPaths() {
     gameState.tiles.forEach((tile) => {
@@ -1199,6 +1240,10 @@
     const activeBeams = [];
 
     routeResults.forEach(({ route, index, isValid, points, traversedTiles }) => {
+      const prevLen = prevRouteLengths.get(route.id) ?? 0;
+      const brokeConnection = traversedTiles.length < prevLen || (!isValid && route.connected);
+      prevRouteLengths.set(route.id, traversedTiles.length);
+
       route.connected = isValid;
       if (gameState.targets[index]) {
         gameState.targets[index].connected = isValid;
@@ -1213,8 +1258,10 @@
         activeBeams.push({
           id: route.id,
           color: route.color,
-          intensity: isValid ? 1 : 0.55,
+          intensity: isValid ? 1 : 0.6,
+          complete: isValid,
           animated: true,
+          progressOffset: brokeConnection ? 0 : undefined,
           points,
         });
       }
