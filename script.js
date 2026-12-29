@@ -949,7 +949,11 @@
     const armLen = half * 0.86;
     const active = Boolean(tile.active);
     const routeColor = tile.color || "#22e6ff";
-    const strokeColor = active ? "#8cf6ff" : "rgba(142, 179, 204, 0.52)";
+    const strokeColor = active
+      ? "#8cf6ff"
+      : tile.isFiller
+        ? "rgba(62, 108, 168, 0.48)"
+        : "rgba(142, 179, 204, 0.52)";
 
     ctx.save();
     ctx.lineCap = "round";
@@ -1299,6 +1303,52 @@
         });
       });
     });
+
+    // Fill remaining unused grid spaces with randomly oriented horizontal/vertical muted-blue tiles
+    const tileSize = layout ? layout.tileSize : 64;
+    const stride = layout ? layout.stride : tileSize;
+    const originX = layout ? layout.originX : 0;
+    const originY = layout ? layout.originY : 0;
+
+    for (let row = 0; row < config.rows; row += 1) {
+      for (let col = 0; col < config.cols; col += 1) {
+        const key = `${col},${row}`;
+        if (tileMap.has(key)) continue;
+
+        const isHorizontal = Math.random() < 0.5;
+        const baseConnections = isHorizontal
+          ? [DIRECTIONS.LEFT, DIRECTIONS.RIGHT]
+          : [DIRECTIONS.UP, DIRECTIONS.DOWN];
+
+        const x = originX + col * stride;
+        const y = originY + row * stride;
+
+        tileMap.set(key, {
+          col,
+          row,
+          x,
+          y,
+          centerX: x + tileSize / 2,
+          centerY: y + tileSize / 2,
+          width: tileSize,
+          height: tileSize,
+          color: "#2b4c7e",
+          fill: "rgba(9, 22, 46, 0.72)",
+          routeId: null,
+          note: null,
+          isSource: false,
+          isTarget: false,
+          isFiller: true,
+          type: "conduit",
+          rotatable: true,
+          rotationSteps: 0,
+          baseConnections,
+          connections: [...baseConnections],
+          active: false,
+          draw: drawConnectorTile,
+        });
+      }
+    }
 
     return Array.from(tileMap.values());
   }
