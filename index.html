@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Align optical beams and harmonic resonators to restore the lost symphony in Luthier Collimator." />
+  <title>Luthier Collimator — The Lost Symphony</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="game-container" id="gameContainer">
+    <!-- Header & Subtitle -->
+    <header class="game-header">
+      <h1 class="game-title">Luthier Collimator</h1>
+      <p class="game-subtitle">The Lost Symphony</p>
+    </header>
+
+    <!-- HUD Section -->
+    <section class="hud" id="hud" aria-label="Heads-up display">
+      <div class="hud-item">
+        <span class="hud-label">Movement</span>
+        <span class="hud-value" id="hudLevel">1</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">Resonators</span>
+        <span class="hud-value" id="hudResonators">0 / 0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">Moves</span>
+        <span class="hud-value" id="hudMoves">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">Time</span>
+        <span class="hud-value" id="hudTimer">00:00</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">Score</span>
+        <span class="hud-value" id="hudScore">0</span>
+      </div>
+      <div class="hud-progress" role="progressbar" aria-label="Alignment progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="hudProgressBar">
+        <div class="hud-progress-fill" id="hudProgressFill"></div>
+      </div>
+    </section>
+
+    <!-- Canvas Arena & Completion Overlay -->
+    <section class="arena" id="arena" aria-label="Game arena">
+      <canvas id="gameCanvas" width="960" height="540" aria-label="Luthier Collimator interactive canvas">
+        Your browser does not support the HTML5 canvas element.
+      </canvas>
+
+      <div class="overlay completion-overlay" id="completionOverlay" role="dialog" aria-modal="true" aria-labelledby="completionTitle" hidden>
+        <div class="overlay-card">
+          <h2 class="overlay-title" id="completionTitle">Symphony Restored</h2>
+          <p class="overlay-message" id="completionMessage">
+            All resonators are aligned in perfect harmony.
+          </p>
+
+          <dl class="overlay-stats">
+            <div class="overlay-stat">
+              <dt>Moves</dt>
+              <dd id="finalMoves">0</dd>
+            </div>
+            <div class="overlay-stat">
+              <dt>Time</dt>
+              <dd id="finalTime">00:00</dd>
+            </div>
+            <div class="overlay-stat">
+              <dt>Score</dt>
+              <dd id="finalScore">0</dd>
+            </div>
+          </dl>
+
+          <div class="overlay-actions">
+            <button type="button" class="btn btn-primary" id="nextLevelBtn">Next Movement</button>
+            <button type="button" class="btn btn-secondary" id="replayBtn">Replay</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Gameplay Controls -->
+    <section class="controls" id="controls" aria-label="Gameplay controls">
+      <div class="controls-buttons">
+        <button type="button" class="btn btn-primary" id="startBtn">Start</button>
+        <button type="button" class="btn" id="pauseBtn">Pause</button>
+        <button type="button" class="btn" id="resetBtn">Reset</button>
+        <button type="button" class="btn" id="hintBtn">Hint</button>
+        <button type="button" class="btn" id="muteBtn" aria-pressed="false">Mute</button>
+      </div>
+      <p class="controls-hint" id="controlsHint">
+        Click or tap components to rotate and align the beam. Press <strong>R</strong> to reset or <strong>Space</strong> to pause.
+      </p>
+    </section>
+  </main>
+
+  <script src="script.js" defer></script>
+</body>
+</html>
