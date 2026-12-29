@@ -367,6 +367,13 @@
 
   // Scene layers prepared for puzzle tiles, energy beams, and animation effects
   const scene = {
+    stars: Array.from({ length: 36 }, (_, i) => ({
+      x: ((i * 197) % 880) + 10,
+      y: ((i * 113) % 580) + 10,
+      r: 0.9 + (i % 3) * 0.55,
+      phase: i * 0.7,
+      speed: 1.2 + (i % 4) * 0.45,
+    })),
     tiles: [],
     beams: [],
     pulses: [],
@@ -438,6 +445,20 @@
     radial.addColorStop(1, theme.bgEdge);
     ctx.fillStyle = radial;
     ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+    // Twinkling ambient stars
+    ctx.save();
+    for (const star of scene.stars) {
+      const twinkle = reducedMotionQuery.matches
+        ? 0.45
+        : 0.25 + 0.55 * (Math.sin(time * star.speed + star.phase) * 0.5 + 0.5);
+      ctx.beginPath();
+      ctx.arc(star.x, star.y, star.r, 0, Math.PI * 2);
+      ctx.fillStyle = "#8cf6ff";
+      ctx.globalAlpha = twinkle;
+      ctx.fill();
+    }
+    ctx.restore();
 
     // Subtle breathing concentric acoustic ring at center
     const pulse = reducedMotionQuery.matches ? 0 : Math.sin(time * 1.4) * 0.5 + 0.5;
