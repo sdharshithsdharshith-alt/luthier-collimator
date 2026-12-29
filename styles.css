@@ -69,22 +69,44 @@ body {
   justify-content: center;
   background-color: var(--bg-deep);
   background-image:
-    /* Ambient workshop spotlights */
-    radial-gradient(circle at 18% 12%, rgba(34, 230, 255, 0.11), transparent 42%),
-    radial-gradient(circle at 82% 88%, rgba(0, 150, 199, 0.12), transparent 46%),
-    /* Subtle acoustic pegboard / optical grid */
-    linear-gradient(rgba(34, 230, 255, 0.035) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(34, 230, 255, 0.035) 1px, transparent 1px),
+    /* Overhead radial workshop lighting */
+    radial-gradient(circle at 50% 14%, rgba(34, 230, 255, 0.16), transparent 48%),
+    radial-gradient(circle at 18% 12%, rgba(34, 230, 255, 0.1), transparent 40%),
+    radial-gradient(circle at 82% 84%, rgba(0, 150, 199, 0.12), transparent 46%),
+    /* Dotted workshop pegboard pattern */
+    radial-gradient(rgba(140, 246, 255, 0.16) 1px, transparent 1px),
     /* Deep navy base gradient */
-    linear-gradient(160deg, #060d1c 0%, #09162b 48%, #040914 100%);
+    linear-gradient(165deg, #050c1a 0%, #08152b 52%, #030711 100%);
   background-size:
     100% 100%,
     100% 100%,
-    40px 40px,
-    40px 40px,
+    100% 100%,
+    24px 24px,
     100% 100%;
   background-attachment: fixed;
   overflow-x: hidden;
+}
+
+/* Dark walnut wooden luthier benches along the lower workshop */
+body::after {
+  content: "";
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: clamp(90px, 18vh, 170px);
+  pointer-events: none;
+  z-index: -1;
+  background:
+    linear-gradient(180deg, rgba(34, 230, 255, 0.14) 0, rgba(34, 230, 255, 0.04) 2px, transparent 3px),
+    repeating-linear-gradient(
+      90deg,
+      rgba(92, 54, 30, 0.24) 0 18px,
+      rgba(62, 34, 18, 0.28) 18px 38px
+    ),
+    linear-gradient(180deg, #24140b 0%, #170c06 55%, #0c0603 100%);
+  border-top: 1px solid rgba(196, 138, 86, 0.28);
+  box-shadow: 0 -18px 44px rgba(0, 0, 0, 0.65);
 }
 
 /* Subtle acoustic baffle ring behind the workbench */
@@ -144,6 +166,37 @@ body::before {
 .game-header {
   text-align: center;
   padding: 0.25rem 0 0.4rem;
+}
+
+.chamber-banner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  margin-bottom: 0.45rem;
+  padding: 0.3rem 0.95rem;
+  border-radius: 999px;
+  background: rgba(8, 20, 42, 0.78);
+  border: 1px solid rgba(34, 230, 255, 0.28);
+  box-shadow:
+    0 0 16px rgba(34, 230, 255, 0.12),
+    inset 0 1px 0 rgba(140, 246, 255, 0.14);
+}
+
+.chamber-title {
+  font-size: clamp(0.68rem, 1.35vw, 0.82rem);
+  font-weight: 700;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--cyan-bright);
+  text-shadow: 0 0 10px rgba(34, 230, 255, 0.55);
+}
+
+.music-ornament {
+  font-size: 0.92rem;
+  color: var(--cyan);
+  text-shadow: 0 0 10px rgba(34, 230, 255, 0.7);
+  letter-spacing: 0.12em;
 }
 
 .game-title {
