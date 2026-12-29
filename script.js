@@ -199,7 +199,7 @@
     getHUDState,
   };
 
-  // Render initial values on load
+  // Render initial HUD values on load
   updateHUD({
     level: hudState.level,
     energyPressure: hudState.energyPressure,
@@ -207,4 +207,522 @@
     connectedChannels: hudState.connectedChannels,
     totalChannels: hudState.totalChannels,
   });
+})();
+
+/* ==========================================================================
+   900×600 Responsive Canvas Arena, Rendering Context & Animation Pipeline
+   ========================================================================== */
+
+(() => {
+  "use strict";
+
+  const LOGICAL_WIDTH = 900;
+  const LOGICAL_HEIGHT = 600;
+  const MAX_DPR = 2;
+
+  const canvas = document.getElementById("gameCanvas");
+  const ctx = canvas ? canvas.getContext("2d") : null;
+
+  if (!canvas || !ctx) {
+    console.warn("LuthierCanvas: #gameCanvas or 2D rendering context unavailable.");
+    return;
+  }
+
+  // Reusable palette aligned with styles.css
+  const theme = {
+    bgCenter: "#0c213d",
+    bgEdge: "#040914",
+    gridLine: "rgba(34, 230, 255, 0.065)",
+    gridMajor: "rgba(34, 230, 255, 0.14)",
+    reticle: "rgba(34, 230, 255, 0.22)",
+    tileFill: "rgba(10, 26, 52, 0.88)",
+    tileBorder: "rgba(34, 230, 255, 0.32)",
+    tileActive: "rgba(140, 246, 255, 0.85)",
+    beamCore: "#e8fcff",
+    beamInner: "#8cf6ff",
+    beamGlow: "#22e6ff",
+  };
+
+  // Grid geometry prepared for puzzle tiles
+  const gridConfig = {
+    cols: 9,
+    rows: 6,
+    tileSize: 80,
+    gap: 8,
+    originX: 0,
+    originY: 0,
+  };
+
+  function recalculateGrid() {
+    const boardW = gridConfig.cols * gridConfig.tileSize + (gridConfig.cols - 1) * gridConfig.gap;
+    const boardH = gridConfig.rows * gridConfig.tileSize + (gridConfig.rows - 1) * gridConfig.gap;
+    gridConfig.originX = Math.round((LOGICAL_WIDTH - boardW) / 2);
+    gridConfig.originY = Math.round((LOGICAL_HEIGHT - boardH) / 2);
+  }
+
+  /**
+   * Configure the puzzle tile grid layout inside the 900×600 logical space.
+   * @param {{ cols?: number, rows?: number, tileSize?: number, gap?: number }} [options]
+   */
+  function configureGrid(options = {}) {
+    if (Number.isFinite(options.cols)) gridConfig.cols = Math.max(1, Math.floor(options.cols));
+    if (Number.isFinite(options.rows)) gridConfig.rows = Math.max(1, Math.floor(options.rows));
+    if (Number.isFinite(options.gap)) gridConfig.gap = Math.max(0, options.gap);
+
+    if (Number.isFinite(options.tileSize)) {
+      gridConfig.tileSize = Math.max(16, options.tileSize);
+    } else {
+      const paddingX = 84;
+      const paddingY = 64;
+      const maxW = (LOGICAL_WIDTH - paddingX - (gridConfig.cols - 1) * gridConfig.gap) / gridConfig.cols;
+      const maxH = (LOGICAL_HEIGHT - paddingY - (gridConfig.rows - 1) * gridConfig.gap) / gridConfig.rows;
+      gridConfig.tileSize = Math.floor(Math.max(24, Math.min(maxW, maxH)));
+    }
+
+    recalculateGrid();
+    return { ...gridConfig };
+  }
+
+  /**
+   * Convert grid coordinates (col, row) to logical pixel center (x, y).
+   * @param {number} col
+   * @param {number} row
+   */
+  function cellToPoint(col, row) {
+    const stride = gridConfig.tileSize + gridConfig.gap;
+    return {
+      x: gridConfig.originX + col * stride + gridConfig.tileSize / 2,
+      y: gridConfig.originY + row * stride + gridConfig.tileSize / 2,
+    };
+  }
+
+  /**
+   * Convert logical canvas coordinates (x, y) to grid cell { col, row } or null if outside.
+   * @param {number} x
+   * @param {number} y
+   */
+  function pointToCell(x, y) {
+    const stride = gridConfig.tileSize + gridConfig.gap;
+    const relX = x - gridConfig.originX;
+    const relY = y - gridConfig.originY;
+    if (relX < 0 || relY < 0) return null;
+
+    const col = Math.floor(relX / stride);
+    const row = Math.floor(relY / stride);
+    if (col < 0 || col >= gridConfig.cols || row < 0 || row >= gridConfig.rows) {
+      return null;
+    }
+
+    // Ignore clicks in the gap between tiles
+    const localX = relX - col * stride;
+    const localY = relY - row * stride;
+    if (localX > gridConfig.tileSize || localY > gridConfig.tileSize) {
+      return null;
+    }
+
+    return { col, row };
+  }
+
+  /**
+   * Map a MouseEvent / PointerEvent / TouchEvent to logical 900×600 canvas coordinates.
+   * @param {MouseEvent | PointerEvent | { clientX: number, clientY: number }} event
+   */
+  function getPointerPosition(event) {
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return { x: 0, y: 0 };
+
+    return {
+      x: ((event.clientX - rect.left) / rect.width) * LOGICAL_WIDTH,
+      y: ((event.clientY - rect.top) / rect.height) * LOGICAL_HEIGHT,
+    };
+  }
+
+  // Scene layers prepared for puzzle tiles, energy beams, and animation effects
+  const scene = {
+    tiles: [],
+    beams: [],
+    pulses: [],
+    hoveredCell: null,
+    showGrid: true,
+    customDraw: null,
+  };
+
+  // Animation loop state
+  const loopState = {
+    running: false,
+    rafId: null,
+    lastTime: 0,
+    elapsed: 0,
+    dpr: 1,
+  };
+
+  const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+  /**
+   * Sync the canvas backing buffer for crisp HiDPI rendering while keeping
+   * all drawing operations in logical 900×600 coordinates.
+   */
+  function resizeCanvas() {
+    const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+    const targetW = Math.round(LOGICAL_WIDTH * dpr);
+    const targetH = Math.round(LOGICAL_HEIGHT * dpr);
+
+    if (canvas.width !== targetW || canvas.height !== targetH || loopState.dpr !== dpr) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+      loopState.dpr = dpr;
+    }
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  /** Clear the logical 900×600 canvas frame. */
+  function clear() {
+    ctx.setTransform(loopState.dpr, 0, 0, loopState.dpr, 0, 0);
+    ctx.clearRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+  }
+
+  /** Draw rounded rectangle path helper (cross-browser safe). */
+  function traceRoundedRect(x, y, w, h, r) {
+    const radius = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + radius, y);
+    ctx.arcTo(x + w, y, x + w, y + h, radius);
+    ctx.arcTo(x + w, y + h, x, y + h, radius);
+    ctx.arcTo(x, y + h, x, y, radius);
+    ctx.arcTo(x, y, x + w, y, radius);
+    ctx.closePath();
+  }
+
+  /** Layer 1: Dark navy acoustic workshop backdrop & subtle alignment reticle. */
+  function drawBackground(time) {
+    const radial = ctx.createRadialGradient(
+      LOGICAL_WIDTH * 0.5,
+      LOGICAL_HEIGHT * 0.5,
+      40,
+      LOGICAL_WIDTH * 0.5,
+      LOGICAL_HEIGHT * 0.5,
+      LOGICAL_WIDTH * 0.62
+    );
+    radial.addColorStop(0, theme.bgCenter);
+    radial.addColorStop(1, theme.bgEdge);
+    ctx.fillStyle = radial;
+    ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+    // Subtle breathing concentric acoustic ring at center
+    const pulse = reducedMotionQuery.matches ? 0 : Math.sin(time * 1.4) * 0.5 + 0.5;
+    ctx.save();
+    ctx.strokeStyle = `rgba(34, 230, 255, ${(0.045 + pulse * 0.035).toFixed(3)})`;
+    ctx.lineWidth = 1.25;
+    [130, 210, 290].forEach((baseRadius, idx) => {
+      ctx.beginPath();
+      ctx.arc(
+        LOGICAL_WIDTH * 0.5,
+        LOGICAL_HEIGHT * 0.5,
+        baseRadius + pulse * (idx + 1) * 2.5,
+        0,
+        Math.PI * 2
+      );
+      ctx.stroke();
+    });
+    ctx.restore();
+
+    if (!scene.showGrid) return;
+
+    // Subtle calibration grid sized to the puzzle tile bounds
+    const boardW = gridConfig.cols * gridConfig.tileSize + (gridConfig.cols - 1) * gridConfig.gap;
+    const boardH = gridConfig.rows * gridConfig.tileSize + (gridConfig.rows - 1) * gridConfig.gap;
+
+    ctx.save();
+    ctx.lineWidth = 1;
+    for (let row = 0; row < gridConfig.rows; row += 1) {
+      for (let col = 0; col < gridConfig.cols; col += 1) {
+        const x = gridConfig.originX + col * (gridConfig.tileSize + gridConfig.gap);
+        const y = gridConfig.originY + row * (gridConfig.tileSize + gridConfig.gap);
+        const isHovered =
+          scene.hoveredCell &&
+          scene.hoveredCell.col === col &&
+          scene.hoveredCell.row === row;
+
+        traceRoundedRect(x, y, gridConfig.tileSize, gridConfig.tileSize, 10);
+        ctx.fillStyle = isHovered
+          ? "rgba(34, 230, 255, 0.075)"
+          : "rgba(6, 15, 32, 0.34)";
+        ctx.fill();
+        ctx.strokeStyle = isHovered ? "rgba(34, 230, 255, 0.42)" : theme.gridLine;
+        ctx.stroke();
+      }
+    }
+
+    // Outer optical bench frame around the tile grid
+    traceRoundedRect(
+      gridConfig.originX - 14,
+      gridConfig.originY - 14,
+      boardW + 28,
+      boardH + 28,
+      16
+    );
+    ctx.strokeStyle = theme.gridMajor;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /**
+   * Layer 2: Render puzzle tile slots prepared for game logic.
+   * Each tile may supply `{ col, row, rotation, active, draw(ctx, geom) }`.
+   */
+  function drawTiles(time) {
+    if (!scene.tiles.length) return;
+
+    const size = gridConfig.tileSize;
+    const half = size / 2;
+
+    for (const tile of scene.tiles) {
+      const center = cellToPoint(tile.col, tile.row);
+      const x = center.x - half;
+      const y = center.y - half;
+
+      ctx.save();
+      traceRoundedRect(x, y, size, size, 12);
+      ctx.fillStyle = tile.fill || theme.tileFill;
+      ctx.fill();
+
+      ctx.strokeStyle = tile.active ? theme.tileActive : theme.tileBorder;
+      ctx.lineWidth = tile.active ? 2 : 1.25;
+      if (tile.active) {
+        ctx.shadowColor = theme.beamGlow;
+        ctx.shadowBlur = 14;
+      }
+      ctx.stroke();
+      ctx.restore();
+
+      // Custom tile renderer hook for mirrors, prisms, emitters, resonators
+      if (typeof tile.draw === "function") {
+        ctx.save();
+        ctx.translate(center.x, center.y);
+        if (Number.isFinite(tile.rotation)) ctx.rotate(tile.rotation);
+        tile.draw(ctx, { size, half, time, tile });
+        ctx.restore();
+      }
+    }
+  }
+
+  /**
+   * Layer 3: Multi-pass glowing energy beam renderer.
+   * Each beam uses `{ points: Array<{x, y}>, color?, intensity?, animated? }`.
+   */
+  function drawBeams(time) {
+    if (!scene.beams.length) return;
+
+    for (const beam of scene.beams) {
+      const pts = beam.points;
+      if (!Array.isArray(pts) || pts.length < 2) continue;
+
+      const color = beam.color || theme.beamGlow;
+      const intensity = Number.isFinite(beam.intensity) ? beam.intensity : 1;
+
+      const tracePath = () => {
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length; i += 1) {
+          ctx.lineTo(pts[i].x, pts[i].y);
+        }
+      };
+
+      ctx.save();
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+
+      // Outer neon bloom
+      tracePath();
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = 0.28 * intensity;
+      ctx.lineWidth = 10;
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 22;
+      ctx.stroke();
+
+      // Mid plasma sheath
+      tracePath();
+      ctx.strokeStyle = theme.beamInner;
+      ctx.globalAlpha = 0.72 * intensity;
+      ctx.lineWidth = 4;
+      ctx.shadowBlur = 10;
+      ctx.stroke();
+
+      // Bright white-cyan core
+      tracePath();
+      ctx.strokeStyle = theme.beamCore;
+      ctx.globalAlpha = 0.96 * intensity;
+      ctx.lineWidth = 1.8;
+      ctx.shadowBlur = 4;
+      ctx.stroke();
+
+      // Animated traveling energy pulse
+      if (beam.animated !== false && !reducedMotionQuery.matches) {
+        tracePath();
+        ctx.setLineDash([18, 42]);
+        ctx.lineDashOffset = -(time * 95);
+        ctx.strokeStyle = "#ffffff";
+        ctx.globalAlpha = 0.65 * intensity;
+        ctx.lineWidth = 2.4;
+        ctx.shadowColor = color;
+        ctx.shadowBlur = 12;
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+  }
+
+  /** Layer 4: Expanding harmonic pulse rings triggered by connections or clicks. */
+  function updateAndDrawPulses(dt) {
+    if (!scene.pulses.length) return;
+
+    for (let i = scene.pulses.length - 1; i >= 0; i -= 1) {
+      const p = scene.pulses[i];
+      p.age += dt;
+      if (p.age >= p.duration) {
+        scene.pulses.splice(i, 1);
+        continue;
+      }
+
+      const progress = p.age / p.duration;
+      const eased = 1 - Math.pow(1 - progress, 3);
+      const radius = p.startRadius + (p.endRadius - p.startRadius) * eased;
+      const alpha = (1 - progress) * p.alpha;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+      ctx.strokeStyle = p.color;
+      ctx.globalAlpha = alpha;
+      ctx.lineWidth = 2.5 * (1 - progress * 0.6);
+      ctx.shadowColor = p.color;
+      ctx.shadowBlur = 14;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  /** Render one complete frame across all prepared layers. */
+  function renderFrame(dt = 0) {
+    clear();
+    drawBackground(loopState.elapsed);
+    drawTiles(loopState.elapsed);
+    drawBeams(loopState.elapsed);
+    updateAndDrawPulses(dt);
+
+    if (typeof scene.customDraw === "function") {
+      ctx.save();
+      scene.customDraw(ctx, {
+        width: LOGICAL_WIDTH,
+        height: LOGICAL_HEIGHT,
+        time: loopState.elapsed,
+        dt,
+        grid: gridConfig,
+      });
+      ctx.restore();
+    }
+  }
+
+  function tick(now) {
+    if (!loopState.running) return;
+
+    const rawDt = loopState.lastTime ? (now - loopState.lastTime) / 1000 : 0;
+    const dt = Math.min(rawDt, 0.05); // clamp dt to prevent jumps on tab switch
+    loopState.lastTime = now;
+    loopState.elapsed += dt;
+
+    renderFrame(dt);
+    loopState.rafId = window.requestAnimationFrame(tick);
+  }
+
+  function startLoop() {
+    if (loopState.running) return;
+    loopState.running = true;
+    loopState.lastTime = 0;
+    loopState.rafId = window.requestAnimationFrame(tick);
+  }
+
+  function stopLoop() {
+    loopState.running = false;
+    if (loopState.rafId != null) {
+      window.cancelAnimationFrame(loopState.rafId);
+      loopState.rafId = null;
+    }
+  }
+
+  /** Spawn an expanding cyan energy ripple at logical canvas coordinates (x, y). */
+  function spawnPulse(x, y, options = {}) {
+    scene.pulses.push({
+      x,
+      y,
+      startRadius: options.startRadius ?? 6,
+      endRadius: options.endRadius ?? 58,
+      duration: options.duration ?? 0.65,
+      alpha: options.alpha ?? 0.85,
+      color: options.color ?? theme.beamGlow,
+      age: 0,
+    });
+  }
+
+  // Subtle interactive tile highlight & click ripple ready for gameplay binding
+  canvas.addEventListener("pointermove", (event) => {
+    const pos = getPointerPosition(event);
+    scene.hoveredCell = pointToCell(pos.x, pos.y);
+  });
+
+  canvas.addEventListener("pointerleave", () => {
+    scene.hoveredCell = null;
+  });
+
+  canvas.addEventListener("pointerdown", (event) => {
+    const pos = getPointerPosition(event);
+    const cell = pointToCell(pos.x, pos.y);
+    const target = cell ? cellToPoint(cell.col, cell.row) : pos;
+    spawnPulse(target.x, target.y);
+  });
+
+  window.addEventListener("resize", () => {
+    resizeCanvas();
+    if (!loopState.running) renderFrame(0);
+  });
+
+  // Expose canvas API globally for puzzle tiles, beams, and animations
+  window.LuthierCanvas = {
+    canvas,
+    ctx,
+    width: LOGICAL_WIDTH,
+    height: LOGICAL_HEIGHT,
+    grid: gridConfig,
+    configureGrid,
+    cellToPoint,
+    pointToCell,
+    getPointerPosition,
+    resize: resizeCanvas,
+    clear,
+    render: renderFrame,
+    start: startLoop,
+    stop: stopLoop,
+    spawnPulse,
+    setTiles(tiles) {
+      scene.tiles = Array.isArray(tiles) ? tiles : [];
+    },
+    setBeams(beams) {
+      scene.beams = Array.isArray(beams) ? beams : [];
+    },
+    setShowGrid(visible) {
+      scene.showGrid = Boolean(visible);
+    },
+    setCustomDraw(fn) {
+      scene.customDraw = typeof fn === "function" ? fn : null;
+    },
+  };
+
+  // Initialize context, grid, and live animation loop
+  configureGrid({ cols: 9, rows: 6, gap: 8 });
+  resizeCanvas();
+  renderFrame(0);
+  startLoop();
 })();
