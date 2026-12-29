@@ -1013,10 +1013,25 @@
     const titleEl = document.getElementById("completionTitle");
     const msgEl = document.getElementById("completionMessage");
     const finalScoreEl = document.getElementById("finalScore");
+    const nextBtn = document.getElementById("nextLevelBtn");
+
+    if (gameState.level === 1) {
+      gameState.unlockedLevel = Math.max(gameState.unlockedLevel || 1, 2);
+    }
+
     if (overlay) {
-      if (titleEl) titleEl.textContent = "Symphony Restored";
-      if (msgEl) msgEl.textContent = "All resonators are aligned in perfect harmony.";
+      const bonus = summary.bonusScore ?? 0;
+      if (titleEl) titleEl.textContent = `Level ${gameState.level} Complete!`;
+      if (msgEl) {
+        msgEl.textContent =
+          gameState.level === 1
+            ? `Congratulations! Level 2 is now unlocked. (+${bonus} bonus)`
+            : `Congratulations! You restored the Lost Symphony! (+${bonus} bonus)`;
+      }
       if (finalScoreEl) finalScoreEl.textContent = gameState.score.toLocaleString();
+      if (nextBtn) {
+        nextBtn.textContent = gameState.level === 1 ? "Next: Level 2" : "Restart Finale";
+      }
       overlay.hidden = false;
     }
   }
@@ -1408,7 +1423,8 @@
       const remainingPressure = Math.max(0, 100 - gameState.pressure);
       const completionBonus = totalChannels * 250;
       const pressureBonus = remainingPressure * 10;
-      gameState.score += completionBonus + pressureBonus;
+      const bonusScore = completionBonus + pressureBonus;
+      gameState.score += bonusScore;
 
       if (window.LuthierHUD) {
         window.LuthierHUD.updateStarScore(gameState.score);
@@ -1416,6 +1432,7 @@
 
       markCompleted({
         stars: remainingPressure >= 50 ? 3 : remainingPressure >= 20 ? 2 : 1,
+        bonusScore,
         connectedCount,
         totalTargets: totalChannels,
       });
@@ -1929,8 +1946,11 @@
 
   if (nextLevelBtn) {
     nextLevelBtn.addEventListener("click", () => {
-      const next = gameState.level === 1 ? 2 : 1;
-      makeLevel(next);
+      if (gameState.level === 1 && (gameState.unlockedLevel || 1) >= 2) {
+        makeLevel(2);
+      } else {
+        makeLevel(gameState.level);
+      }
     });
   }
 
