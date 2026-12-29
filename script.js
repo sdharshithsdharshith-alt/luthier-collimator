@@ -1946,12 +1946,22 @@
   }
 
   // Wire gameplay buttons
+  const level1Btn = document.getElementById("level1Btn");
+  const level2Btn = document.getElementById("level2Btn");
   const rotateLeftBtn = document.getElementById("rotateLeftBtn");
   const rotateRightBtn = document.getElementById("rotateRightBtn");
   const hintBtn = document.getElementById("hintBtn");
   const resetBtn = document.getElementById("resetBtn");
   const replayBtn = document.getElementById("replayBtn");
   const nextLevelBtn = document.getElementById("nextLevelBtn");
+
+  if (level1Btn) {
+    level1Btn.addEventListener("click", () => makeLevel(1));
+  }
+
+  if (level2Btn) {
+    level2Btn.addEventListener("click", () => makeLevel(2));
+  }
 
   if (rotateLeftBtn) {
     rotateLeftBtn.addEventListener("click", () => {
