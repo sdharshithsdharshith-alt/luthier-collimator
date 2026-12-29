@@ -1185,8 +1185,6 @@
     });
 
     const totalChannels = gameState.routes.length;
-    gameState.pressure =
-      totalChannels > 0 ? Math.round((connectedCount / totalChannels) * 100) : 0;
 
     if (window.LuthierCanvas) {
       window.LuthierCanvas.setBeams(activeBeams);
@@ -1211,33 +1209,74 @@
     return { connectedCount, totalChannels };
   }
 
+  const PRESSURE_PER_ROTATION = 10;
+
   /**
-   * Rotate a rotatable connector tile clockwise by `steps` (90° each)
-   * and recalculate energy paths.
+   * Rotate a rotatable connector tile clockwise (+1) or anticlockwise (-1),
+   * update connections, increase energy pressure, and disable rotation after
+   * completion or failure.
    * @param {number} col
    * @param {number} row
    * @param {number} [steps=1]
    */
   function rotateTile(col, row, steps = 1) {
-    if (gameState.phase !== "playing") return false;
+    if (
+      gameState.phase !== "playing" ||
+      gameState.completion.completed ||
+      gameState.failure.failed
+    ) {
+      return false;
+    }
 
     const tile = gameState.tiles.find((t) => t.col === col && t.row === row);
     if (!tile || !tile.rotatable) return false;
 
-    tile.rotationSteps = (tile.rotationSteps + steps) % 4;
+    tile.rotationSteps = (((tile.rotationSteps + steps) % 4) + 4) % 4;
     tile.connections = rotateConnections(tile.baseConnections, tile.rotationSteps);
     setSelection({ col, row }, tile);
-    traceEnergyPaths();
+
+    // Increase energy pressure after each rotation
+    gameState.pressure = Math.min(100, gameState.pressure + PRESSURE_PER_ROTATION);
+
+    const { connectedCount, totalChannels } = traceEnergyPaths();
+
+    // Fail if pressure reaches 100% without completing all channels
+    if (
+      gameState.pressure >= 100 &&
+      totalChannels > 0 &&
+      connectedCount < totalChannels
+    ) {
+      markFailed("Energy pressure overload!");
+    }
+
     return true;
   }
 
-  // Expose rotation & direction helpers on pointerdown
+  function rotateClockwise(col, row) {
+    return rotateTile(col, row, 1);
+  }
+
+  function rotateAnticlockwise(col, row) {
+    return rotateTile(col, row, -1);
+  }
+
+  // Left-click / touch rotates clockwise; right-click rotates anticlockwise
   if (window.LuthierCanvas && window.LuthierCanvas.canvas) {
     window.LuthierCanvas.canvas.addEventListener("pointerdown", (event) => {
+      if (event.button === 2) return;
       const pos = window.LuthierCanvas.getPointerPosition(event);
       const cell = window.LuthierCanvas.pointToCell(pos.x, pos.y);
       if (cell) {
-        rotateTile(cell.col, cell.row, 1);
+        rotateClockwise(cell.col, cell.row);
+      }
+    });
+
+    window.LuthierCanvas.canvas.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      const pos = window.LuthierCanvas.getPointerPosition(event);
+      const cell = window.LuthierCanvas.pointToCell(pos.x, pos.y);
+      if (cell) {
+        rotateAnticlockwise(cell.col, cell.row);
       }
     });
   }
@@ -1576,6 +1615,8 @@
     loadLevel,
     generatePuzzleTiles,
     rotateTile,
+    rotateClockwise,
+    rotateAnticlockwise,
     traceEnergyPaths,
     getDirectionBetween,
     rotateConnections,
