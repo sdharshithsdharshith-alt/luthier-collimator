@@ -510,19 +510,50 @@
       const x = center.x - half;
       const y = center.y - half;
 
+      const isSelected =
+        window.LuthierGame &&
+        window.LuthierGame.state &&
+        window.LuthierGame.state.selection &&
+        window.LuthierGame.state.selection.active &&
+        window.LuthierGame.state.selection.cell &&
+        window.LuthierGame.state.selection.cell.col === tile.col &&
+        window.LuthierGame.state.selection.cell.row === tile.row;
+
+      const borderColor = tile.active
+        ? tile.color || theme.tileActive
+        : tile.isFiller
+          ? "rgba(62, 108, 168, 0.36)"
+          : theme.tileBorder;
+
       ctx.save();
       traceRoundedRect(x, y, size, size, 12);
       ctx.fillStyle = tile.fill || theme.tileFill;
       ctx.fill();
 
-      ctx.strokeStyle = tile.active ? theme.tileActive : theme.tileBorder;
-      ctx.lineWidth = tile.active ? 2 : 1.25;
-      if (tile.active) {
-        ctx.shadowColor = theme.beamGlow;
-        ctx.shadowBlur = 14;
-      }
+      // Glowing rounded tile border
+      ctx.strokeStyle = borderColor;
+      ctx.lineWidth = tile.active ? 2.2 : 1.35;
+      ctx.shadowColor = tile.active ? tile.color || theme.beamGlow : "rgba(34, 230, 255, 0.25)";
+      ctx.shadowBlur = tile.active ? 16 : 6;
       ctx.stroke();
       ctx.restore();
+
+      // Animated yellow selection outline
+      if (isSelected) {
+        const pulse = reducedMotionQuery.matches ? 0.5 : Math.sin(time * 5) * 0.5 + 0.5;
+        ctx.save();
+        traceRoundedRect(x - 3, y - 3, size + 6, size + 6, 14);
+        ctx.strokeStyle = "#ffd84d";
+        ctx.lineWidth = 2.5 + pulse * 0.8;
+        ctx.shadowColor = "#ffd84d";
+        ctx.shadowBlur = 12 + pulse * 10;
+        if (!reducedMotionQuery.matches) {
+          ctx.setLineDash([10, 6]);
+          ctx.lineDashOffset = -(time * 28);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
 
       // Custom tile renderer hook for mirrors, prisms, emitters, resonators
       if (typeof tile.draw === "function") {
@@ -943,54 +974,80 @@
   }
 
   /**
-   * Draw a 4-direction connector tile in local centered coordinates.
+   * Draw a 4-direction coloured connector tile with a central faceted crystal.
    */
   function drawConnectorTile(ctx, { half, tile }) {
-    const armLen = half * 0.86;
+    const armLen = half * 0.84;
     const active = Boolean(tile.active);
     const routeColor = tile.color || "#22e6ff";
-    const strokeColor = active
-      ? "#8cf6ff"
+    const armColor = active
+      ? routeColor
       : tile.isFiller
-        ? "rgba(62, 108, 168, 0.48)"
-        : "rgba(142, 179, 204, 0.52)";
+        ? "rgba(62, 108, 168, 0.5)"
+        : "rgba(120, 175, 210, 0.58)";
 
     ctx.save();
     ctx.lineCap = "round";
-    ctx.strokeStyle = strokeColor;
-    ctx.lineWidth = active ? 5 : 3.5;
-    if (active) {
-      ctx.shadowColor = routeColor;
-      ctx.shadowBlur = 12;
-    }
 
-    // Draw each connected arm (up, right, down, left)
+    // Coloured connector arms (up, right, down, left)
     for (const dir of tile.connections) {
       const vec = DIR_VECTORS[dir];
       if (!vec) continue;
+
       ctx.beginPath();
       ctx.moveTo(0, 0);
       ctx.lineTo(vec.dx * armLen, vec.dy * armLen);
+      ctx.strokeStyle = armColor;
+      ctx.lineWidth = active ? 6 : 4;
+      if (active) {
+        ctx.shadowColor = routeColor;
+        ctx.shadowBlur = 12;
+      }
       ctx.stroke();
+
+      if (active) {
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(vec.dx * armLen, vec.dy * armLen);
+        ctx.strokeStyle = "#e8fcff";
+        ctx.lineWidth = 2;
+        ctx.shadowBlur = 0;
+        ctx.stroke();
+      }
     }
 
-    // Center hub (source/target/conduit)
+    // Central faceted crystal
+    const crystalR = tile.isSource || tile.isTarget ? 12 : 9;
     ctx.beginPath();
-    ctx.arc(0, 0, tile.type === "conduit" ? 6 : 9, 0, Math.PI * 2);
-    ctx.fillStyle =
-      tile.type === "source"
-        ? "#22e6ff"
-        : tile.type === "target"
-          ? active
-            ? "#8cf6ff"
-            : "#163259"
-          : active
-            ? "#e8fcff"
-            : "#254670";
+    ctx.moveTo(0, -crystalR);
+    ctx.lineTo(crystalR * 0.78, 0);
+    ctx.lineTo(0, crystalR);
+    ctx.lineTo(-crystalR * 0.78, 0);
+    ctx.closePath();
+
+    ctx.fillStyle = active
+      ? routeColor
+      : tile.isFiller
+        ? "#183158"
+        : "#21436e";
+    ctx.shadowColor = active ? routeColor : "rgba(34, 230, 255, 0.25)";
+    ctx.shadowBlur = active ? 16 : 4;
     ctx.fill();
-    ctx.lineWidth = 1.8;
-    ctx.strokeStyle = active ? "#e8fcff" : "rgba(34, 230, 255, 0.45)";
+
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = active ? "#ffffff" : "rgba(140, 246, 255, 0.45)";
     ctx.stroke();
+
+    // Inner crystal facet highlight
+    ctx.beginPath();
+    ctx.moveTo(0, -crystalR * 0.55);
+    ctx.lineTo(crystalR * 0.35, 0);
+    ctx.lineTo(0, crystalR * 0.2);
+    ctx.lineTo(-crystalR * 0.35, 0);
+    ctx.closePath();
+    ctx.fillStyle = active ? "rgba(255, 255, 255, 0.72)" : "rgba(140, 246, 255, 0.22)";
+    ctx.shadowBlur = 0;
+    ctx.fill();
     ctx.restore();
   }
 
