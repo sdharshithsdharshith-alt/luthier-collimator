@@ -874,13 +874,216 @@
     }
   }
 
+  // Level configurations with coordinate-based energy paths
+  const LEVELS = {
+    1: {
+      level: 1,
+      name: "Prelude in Cyan",
+      cols: 6,
+      rows: 4,
+      gap: 10,
+      routes: [
+        {
+          id: "ch-1",
+          note: "C4",
+          color: "#22e6ff",
+          path: [
+            { col: 0, row: 0 },
+            { col: 1, row: 0 },
+            { col: 2, row: 0 },
+            { col: 2, row: 1 },
+            { col: 3, row: 1 },
+            { col: 4, row: 1 },
+            { col: 5, row: 1 },
+          ],
+        },
+        {
+          id: "ch-2",
+          note: "G4",
+          color: "#4df0ff",
+          path: [
+            { col: 0, row: 3 },
+            { col: 1, row: 3 },
+            { col: 1, row: 2 },
+            { col: 2, row: 2 },
+            { col: 3, row: 2 },
+            { col: 4, row: 2 },
+            { col: 4, row: 3 },
+            { col: 5, row: 3 },
+          ],
+        },
+      ],
+    },
+    2: {
+      level: 2,
+      name: "Harmonic Convergence",
+      cols: 7,
+      rows: 5,
+      gap: 10,
+      routes: [
+        {
+          id: "ch-1",
+          note: "C4",
+          color: "#22e6ff",
+          path: [
+            { col: 0, row: 0 },
+            { col: 1, row: 0 },
+            { col: 2, row: 0 },
+            { col: 2, row: 1 },
+            { col: 3, row: 1 },
+            { col: 4, row: 1 },
+            { col: 5, row: 1 },
+            { col: 6, row: 1 },
+          ],
+        },
+        {
+          id: "ch-2",
+          note: "E4",
+          color: "#4df0ff",
+          path: [
+            { col: 0, row: 2 },
+            { col: 1, row: 2 },
+            { col: 1, row: 3 },
+            { col: 2, row: 3 },
+            { col: 3, row: 3 },
+            { col: 3, row: 2 },
+            { col: 4, row: 2 },
+            { col: 5, row: 2 },
+            { col: 6, row: 2 },
+          ],
+        },
+        {
+          id: "ch-3",
+          note: "A4",
+          color: "#8cf6ff",
+          path: [
+            { col: 0, row: 4 },
+            { col: 1, row: 4 },
+            { col: 2, row: 4 },
+            { col: 3, row: 4 },
+            { col: 4, row: 4 },
+            { col: 4, row: 3 },
+            { col: 5, row: 3 },
+            { col: 5, row: 4 },
+            { col: 6, row: 4 },
+          ],
+        },
+      ],
+    },
+  };
+
+  /**
+   * Load a configured level (1 or 2), update the canvas grid,
+   * populate sources/targets/routes/tiles, and sync the HUD.
+   * @param {number} levelNumber
+   */
+  function loadLevel(levelNumber) {
+    const config = LEVELS[levelNumber] || LEVELS[1];
+    resetGameState({ level: config.level, score: gameState.score, pressure: 0 });
+    gameState.phase = "playing";
+
+    if (window.LuthierCanvas) {
+      window.LuthierCanvas.configureGrid({
+        cols: config.cols,
+        rows: config.rows,
+        gap: config.gap,
+      });
+    }
+
+    const beams = [];
+    const tileMap = new Map();
+
+    config.routes.forEach((route) => {
+      const start = route.path[0];
+      const end = route.path[route.path.length - 1];
+
+      gameState.sources.push({
+        id: `${route.id}-src`,
+        col: start.col,
+        row: start.row,
+        note: route.note,
+        color: route.color,
+      });
+
+      gameState.targets.push({
+        id: `${route.id}-tgt`,
+        col: end.col,
+        row: end.row,
+        note: route.note,
+        color: route.color,
+        connected: false,
+      });
+
+      gameState.routes.push({
+        id: route.id,
+        note: route.note,
+        color: route.color,
+        path: route.path.map((pt) => ({ col: pt.col, row: pt.row })),
+        connected: false,
+      });
+
+      route.path.forEach((pt, idx) => {
+        const key = `${pt.col},${pt.row}`;
+        if (!tileMap.has(key)) {
+          const isSource = idx === 0;
+          const isTarget = idx === route.path.length - 1;
+          tileMap.set(key, {
+            col: pt.col,
+            row: pt.row,
+            type: isSource ? "source" : isTarget ? "target" : "conduit",
+            routeId: route.id,
+            note: route.note,
+            active: isSource,
+          });
+        }
+      });
+
+      if (window.LuthierCanvas) {
+        beams.push({
+          id: route.id,
+          color: route.color,
+          intensity: 0.9,
+          animated: true,
+          points: route.path.map((pt) =>
+            window.LuthierCanvas.cellToPoint(pt.col, pt.row)
+          ),
+        });
+      }
+    });
+
+    gameState.tiles.push(...tileMap.values());
+
+    if (window.LuthierCanvas) {
+      window.LuthierCanvas.setTiles(gameState.tiles);
+      window.LuthierCanvas.setBeams(beams);
+    }
+
+    if (window.LuthierHUD) {
+      window.LuthierHUD.updateHUD({
+        level: config.level,
+        totalLevels: Object.keys(LEVELS).length,
+        energyPressure: gameState.pressure,
+        starScore: gameState.score,
+        connectedChannels: 0,
+        totalChannels: config.routes.length,
+      });
+    }
+
+    return config;
+  }
+
   // Expose game state and state-transition helpers globally
   window.LuthierGame = {
     state: gameState,
+    levels: LEVELS,
+    loadLevel,
     setSelection,
     clearSelection,
     markCompleted,
     markFailed,
     resetGameState,
   };
+
+  // Initialize Level 1 (6×4) on startup
+  loadLevel(1);
 })();
